@@ -20,7 +20,21 @@ class BusinessAuditAgentTests(unittest.TestCase):
             "location": "Austin, Texas",
         }
 
-        messages = agent.build_messages(business_info, "Welcome to Bright Smile Dental.")
+        seo_signals = {
+            "homepage_title": "Bright Smile Dental | Family Dentist in Austin",
+            "homepage_meta_description": "Friendly family dentistry and implants in Austin.",
+            "homepage_h1": "Bright Smile Dental",
+            "sample_h2_headings": ["Dental Services", "Meet the Team"],
+            "pages_scanned": 2,
+            "images_without_alt": 1,
+            "total_images": 4,
+        }
+
+        messages = agent.build_messages(
+            business_info,
+            "Welcome to Bright Smile Dental.",
+            seo_signals,
+        )
         system_prompt = messages[0]["content"]
         user_prompt = messages[1]["content"]
 
@@ -30,6 +44,8 @@ class BusinessAuditAgentTests(unittest.TestCase):
         self.assertIn("Prioritize findings by impact and ease of implementation", user_prompt)
         self.assertIn("Include a short assumptions note when website content is limited", user_prompt)
         self.assertIn("homepage and key internal pages", user_prompt)
+        self.assertIn("SEO metadata snapshot", user_prompt)
+        self.assertIn("images_without_alt", user_prompt)
 
     def test_extract_internal_links_returns_unique_same_domain_links(self):
         html = """
@@ -51,6 +67,87 @@ class BusinessAuditAgentTests(unittest.TestCase):
             links,
             ["https://example.com/about", "https://example.com/services"],
         )
+
+    def test_extract_seo_signals_returns_title_meta_headings_and_alt_counts(self):
+        html = """
+        <html>
+            <head>
+                <title>Bright Smile Dental | Austin Family Dentist</title>
+                <meta name="description" content="Family dentistry, cleanings, and implants in Austin." />
+            </head>
+            <body>
+                <h1>Bright Smile Dental</h1>
+                <h2>Dental Services</h2>
+                <h2>Meet the Team</h2>
+                <img src="hero.jpg" alt="Dentist smiling with patient" />
+                <img src="office.jpg" alt="" />
+                <img src="team.jpg" />
+            </body>
+        </html>
+        """
+
+        seo_signals = agent.extract_seo_signals(html)
+
+        self.assertEqual(seo_signals["title"], "Bright Smile Dental | Austin Family Dentist")
+        self.assertEqual(
+            seo_signals["meta_description"],
+            "Family dentistry, cleanings, and implants in Austin.",
+        )
+        self.assertEqual(seo_signals["h1"], "Bright Smile Dental")
+        self.assertEqual(seo_signals["h2_headings"], ["Dental Services", "Meet the Team"])
+        self.assertEqual(seo_signals["total_images"], 3)
+        self.assertEqual(seo_signals["images_without_alt"], 2)
+
+    def test_scrape_website_data_collects_text_and_homepage_seo_snapshot(self):
+        home_response = Mock()
+        home_response.raise_for_status = Mock()
+        home_response.text = """
+        <html>
+            <head>
+                <title>Bright Smile Dental | Austin Family Dentist</title>
+                <meta name="description" content="Family dental care in Austin." />
+            </head>
+            <body>
+                <h1>Bright Smile Dental</h1>
+                <h2>Dental Services</h2>
+                <p>Family dental care in Austin.</p>
+                <img src="hero.jpg" alt="Dentist helping patient" />
+                <img src="office.jpg" />
+                <a href="/services">Services</a>
+            </body>
+        </html>
+        """
+
+        services_response = Mock()
+        services_response.raise_for_status = Mock()
+        services_response.text = """
+        <html>
+            <body>
+                <h2>Our Services</h2>
+                <p>Cleanings, implants, and cosmetic dentistry.</p>
+            </body>
+        </html>
+        """
+
+        def fake_get(url, headers=None, timeout=20):
+            if url == "https://example.com":
+                return home_response
+            if url == "https://example.com/services":
+                return services_response
+            raise AssertionError(f"Unexpected URL fetched: {url}")
+
+        with patch("business_audit_agent.requests.get", side_effect=fake_get):
+            website_data = agent.scrape_website_data("https://example.com", max_pages=2, max_chars=500)
+
+        self.assertIn("Bright Smile Dental", website_data["website_text"])
+        self.assertIn("Cleanings, implants, and cosmetic dentistry.", website_data["website_text"])
+        self.assertEqual(
+            website_data["seo_signals"]["homepage_title"],
+            "Bright Smile Dental | Austin Family Dentist",
+        )
+        self.assertEqual(website_data["seo_signals"]["homepage_h1"], "Bright Smile Dental")
+        self.assertEqual(website_data["seo_signals"]["pages_scanned"], 2)
+        self.assertEqual(website_data["seo_signals"]["images_without_alt"], 1)
 
     def test_scrape_website_text_combines_homepage_and_internal_pages(self):
         home_response = Mock()
@@ -152,12 +249,23 @@ class BusinessAuditAgentTests(unittest.TestCase):
             }
 
             with patch(
-                "business_audit_agent.scrape_homepage_text",
-                side_effect=AssertionError("run_audit_workflow should use scrape_website_text"),
+                "business_audit_agent.scrape_website_text",
+                side_effect=AssertionError("run_audit_workflow should use scrape_website_data"),
             ):
                 with patch(
-                    "business_audit_agent.scrape_website_text",
-                    return_value="Welcome to Test Business Services and contact info",
+                    "business_audit_agent.scrape_website_data",
+                    return_value={
+                        "website_text": "Welcome to Test Business Services and contact info",
+                        "seo_signals": {
+                            "homepage_title": "Test Business | Home",
+                            "homepage_meta_description": "Trusted plumbing in Dallas.",
+                            "homepage_h1": "Test Business",
+                            "sample_h2_headings": ["Services"],
+                            "pages_scanned": 2,
+                            "images_without_alt": 0,
+                            "total_images": 1,
+                        },
+                    },
                 ):
                     with patch("business_audit_agent.call_llm", return_value="# Executive Summary\n\nStrong business."):
                         output_path = agent.run_audit_workflow(business_info)
@@ -182,12 +290,23 @@ class BusinessAuditAgentTests(unittest.TestCase):
 
             with patch("builtins.input", side_effect=user_inputs):
                 with patch(
-                    "business_audit_agent.scrape_homepage_text",
-                    side_effect=AssertionError("main workflow should use scrape_website_text"),
+                    "business_audit_agent.scrape_website_text",
+                    side_effect=AssertionError("main workflow should use scrape_website_data"),
                 ):
                     with patch(
-                        "business_audit_agent.scrape_website_text",
-                        return_value="Welcome to Test Business Services and contact info",
+                        "business_audit_agent.scrape_website_data",
+                        return_value={
+                            "website_text": "Welcome to Test Business Services and contact info",
+                            "seo_signals": {
+                                "homepage_title": "Test Business | Home",
+                                "homepage_meta_description": "Trusted plumbing in Dallas.",
+                                "homepage_h1": "Test Business",
+                                "sample_h2_headings": ["Services"],
+                                "pages_scanned": 2,
+                                "images_without_alt": 0,
+                                "total_images": 1,
+                            },
+                        },
                     ):
                         with patch("business_audit_agent.call_llm", return_value="# Executive Summary\n\nStrong business."):
                             output = io.StringIO()

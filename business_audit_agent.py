@@ -115,6 +115,26 @@ def extract_readable_text(html: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def extract_seo_signals(html: str) -> dict:
+    soup = BeautifulSoup(html, "html.parser")
+
+    title_tag = soup.find("title")
+    meta_description_tag = soup.find("meta", attrs={"name": re.compile(r"description", re.IGNORECASE)})
+    h1_tag = soup.find("h1")
+    h2_tags = [tag.get_text(" ", strip=True) for tag in soup.find_all("h2") if tag.get_text(" ", strip=True)]
+    image_tags = soup.find_all("img")
+    images_without_alt = sum(1 for tag in image_tags if not tag.get("alt", "").strip())
+
+    return {
+        "title": title_tag.get_text(" ", strip=True) if title_tag else "",
+        "meta_description": meta_description_tag.get("content", "").strip() if meta_description_tag else "",
+        "h1": h1_tag.get_text(" ", strip=True) if h1_tag else "",
+        "h2_headings": h2_tags[:5],
+        "total_images": len(image_tags),
+        "images_without_alt": images_without_alt,
+    }
+
+
 def canonicalize_url(url: str) -> str:
     parsed = urlparse(url)
     normalized_path = parsed.path.rstrip("/") or "/"
@@ -153,8 +173,15 @@ def extract_internal_links(base_url: str, html: str, max_links: int = 4) -> list
 
 
 def scrape_website_text(url: str, max_pages: int = 3, max_chars: int = 12000) -> str:
+    website_data = scrape_website_data(url, max_pages=max_pages, max_chars=max_chars)
+    return website_data["website_text"]
+
+
+def scrape_website_data(url: str, max_pages: int = 3, max_chars: int = 12000) -> dict:
     homepage_html = fetch_page_html(url)
+    homepage_seo = extract_seo_signals(homepage_html)
     collected_chunks = [extract_readable_text(homepage_html)]
+    pages_scanned = 1
 
     for link in extract_internal_links(url, homepage_html, max_links=max_pages - 1):
         try:
@@ -163,6 +190,7 @@ def scrape_website_text(url: str, max_pages: int = 3, max_chars: int = 12000) ->
         except WebsiteScrapeError:
             continue
 
+        pages_scanned += 1
         if page_text:
             collected_chunks.append(page_text)
 
@@ -172,7 +200,19 @@ def scrape_website_text(url: str, max_pages: int = 3, max_chars: int = 12000) ->
             "No readable website text was found on the homepage. Try a different page or website."
         )
 
-    return combined_text[:max_chars]
+    seo_summary = {
+        "homepage_title": homepage_seo["title"],
+        "homepage_meta_description": homepage_seo["meta_description"],
+        "homepage_h1": homepage_seo["h1"],
+        "sample_h2_headings": homepage_seo["h2_headings"],
+        "total_images": homepage_seo["total_images"],
+        "images_without_alt": homepage_seo["images_without_alt"],
+        "pages_scanned": pages_scanned,
+    }
+    return {
+        "website_text": combined_text[:max_chars],
+        "seo_signals": seo_summary,
+    }
 
 
 def scrape_homepage_text(url: str, max_chars: int = 12000) -> str:
@@ -187,7 +227,7 @@ def scrape_homepage_text(url: str, max_chars: int = 12000) -> str:
     return cleaned_text[:max_chars]
 
 
-def build_messages(business_info: dict, website_text: str) -> list[dict]:
+def build_messages(business_info: dict, website_text: str, seo_signals: dict | None = None) -> list[dict]:
     system_prompt = (
         "You are a senior AI business consultant and small-business growth strategist. "
         "Your job is to audit a local or small business website and produce a professional, practical, client-ready report. "
@@ -195,6 +235,8 @@ def build_messages(business_info: dict, website_text: str) -> list[dict]:
         "Avoid generic filler, vague praise, and buzzword-heavy writing. "
         "Return polished Markdown with strong section headings, concise paragraphs, and actionable bullet points."
     )
+
+    seo_snapshot = json.dumps(seo_signals or {}, indent=2)
 
     user_prompt = f"""
 Create a business audit report for this company.
@@ -206,6 +248,9 @@ Website text collected from the homepage and key internal pages:
 \"\"\"
 {website_text}
 \"\"\"
+
+SEO metadata snapshot:
+{seo_snapshot}
 
 Write the report in Markdown.
 Audience: a real small business owner who wants clear improvement opportunities, not technical jargon.
@@ -225,6 +270,7 @@ Quality requirements:
 - Prioritize findings by impact and ease of implementation.
 - Focus on revenue, trust, conversion, speed-to-lead, search visibility, and customer experience.
 - Use specific observations from the website text whenever possible.
+- Use the SEO metadata snapshot to comment on titles, meta descriptions, headings, and missing alt text when relevant.
 - When evidence is limited, make cautious assumptions instead of pretending certainty.
 - Include a short assumptions note when website content is limited.
 - For recommendations, explain both the problem and the likely business consequence.
@@ -308,8 +354,12 @@ def add_report_title(report_markdown: str, business_info: dict) -> str:
 
 def run_audit_workflow(business_info: dict) -> Path:
     validated_info = validate_business_info(dict(business_info))
-    website_text = scrape_website_text(validated_info["website_url"])
-    messages = build_messages(validated_info, website_text)
+    website_data = scrape_website_data(validated_info["website_url"])
+    messages = build_messages(
+        validated_info,
+        website_data["website_text"],
+        website_data["seo_signals"],
+    )
     report_markdown = call_llm(messages)
 
     final_report = add_report_title(report_markdown, validated_info)

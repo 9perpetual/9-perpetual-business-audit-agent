@@ -9,7 +9,8 @@ This project was built as a beginner-friendly portfolio piece for AI Solutions E
 The agent:
 - asks the user for business information
 - scrapes readable text from the homepage plus a few important internal pages
-- sends the business data and website content to an OpenAI-compatible LLM API
+- extracts basic SEO signals like title tags, meta descriptions, headings, and image alt-text gaps
+- sends the business data, website content, and SEO metadata to an OpenAI-compatible LLM API
 - generates a structured audit report
 - saves the final report as a Markdown file
 
@@ -32,7 +33,7 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 - consultants identify opportunities faster
 - agencies create faster prospecting workflows
 - small business owners understand missed revenue opportunities
-- AI engineers build agentic tools that connect scraping, analysis, and report generation
+- AI engineers build agentic tools that connect scraping, SEO extraction, analysis, and report generation
 
 ## Tech stack used
 
@@ -168,6 +169,7 @@ The project currently handles:
 - failed LLM API requests
 - malformed or empty API responses
 - skipped internal pages that fail while still using any other pages that were successfully scraped
+- missing SEO metadata fields by falling back to empty values instead of crashing
 
 ## Running tests
 
@@ -182,6 +184,7 @@ This project demonstrates:
 - Python scripting
 - API integration
 - web scraping
+- SEO metadata extraction
 - prompt engineering
 - structured report generation
 - error handling
@@ -192,7 +195,7 @@ This project demonstrates:
 ## Current limitations
 
 - currently follows only a small number of internal links, not the full website
-- does not yet extract metadata like title tags or meta descriptions directly
+- SEO checks are still lightweight and do not yet include full technical SEO auditing
 - depends on website text quality and accessibility
 - audit quality depends on the chosen language model
 - currently runs as both a CLI script and a simple Streamlit app, but not yet as a production web app
@@ -200,7 +203,6 @@ This project demonstrates:
 ## Future improvements
 
 Planned or possible upgrades:
-- detect title tags, meta descriptions, headings, and missing alt text
 - score the audit numerically by category
 - export JSON and PDF versions of the report
 - add FastAPI backend endpoints
