@@ -7,6 +7,9 @@ from urllib.parse import urljoin, urlparse, urlunparse
 
 import requests
 from bs4 import BeautifulSoup
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.units import inch
+from reportlab.pdfgen import canvas
 
 
 OUTPUT_DIR = Path("output")
@@ -415,6 +418,117 @@ def export_audit_json(
     json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def markdown_to_plain_text(markdown_text: str) -> str:
+    plain_text = re.sub(r"`{1,3}.*?`{1,3}", "", markdown_text, flags=re.DOTALL)
+    plain_text = re.sub(r"^#{1,6}\s*", "", plain_text, flags=re.MULTILINE)
+    plain_text = re.sub(r"^[\-*+]\s+", "• ", plain_text, flags=re.MULTILINE)
+    plain_text = re.sub(r"^\d+\.\s+", "", plain_text, flags=re.MULTILINE)
+    plain_text = re.sub(r"\[(.*?)\]\((.*?)\)", r"\1", plain_text)
+    plain_text = re.sub(r"[*_>]", "", plain_text)
+    return re.sub(r"\n{3,}", "\n\n", plain_text).strip()
+
+
+def export_audit_pdf(pdf_path: Path, business_info: dict, scores: dict, report_markdown: str) -> None:
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    pdf = canvas.Canvas(str(pdf_path), pagesize=letter)
+    width, height = letter
+    left_margin = 0.75 * inch
+    top_margin = height - 0.75 * inch
+    bottom_margin = 0.75 * inch
+    line_height = 14
+
+    lines = [
+        f"Business Audit Report: {business_info['business_name']}",
+        f"Website: {business_info['website_url']}",
+        f"Industry: {business_info['industry']}",
+        f"Location: {business_info['location']}",
+        "",
+        (
+            "Score Snapshot: "
+            f"SEO {scores['seo']}/100 | UX {scores['ux']}/100 | "
+            f"Conversion {scores['conversion']}/100 | Automation {scores['automation']}/100 | "
+            f"Overall {scores['overall_score']}/100"
+        ),
+        "",
+    ]
+    lines.extend(markdown_to_plain_text(report_markdown).splitlines())
+
+    text_object = pdf.beginText(left_margin, top_margin)
+    text_object.setFont("Helvetica", 11)
+    max_chars = 95
+
+    for raw_line in lines:
+        wrapped_lines = [""]
+        if raw_line.strip():
+            wrapped_lines = []
+            current_line = ""
+            for word in raw_line.split():
+                candidate = f"{current_line} {word}".strip()
+                if len(candidate) <= max_chars:
+                    current_line = candidate
+                else:
+                    wrapped_lines.append(current_line)
+                    current_line = word
+            if current_line:
+                wrapped_lines.append(current_line)
+
+        for line in wrapped_lines:
+            if text_object.getY() <= bottom_margin:
+                pdf.drawText(text_object)
+                pdf.showPage()
+                text_object = pdf.beginText(left_margin, top_margin)
+                text_object.setFont("Helvetica", 11)
+            text_object.textLine(line)
+
+    pdf.drawText(text_object)
+    pdf.save()
+
+
+def generate_portfolio_demo_assets(sample_input_path: Path, sample_markdown_path: Path, output_dir: Path) -> dict:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    business_info = json.loads(sample_input_path.read_text(encoding="utf-8"))
+    report_markdown = sample_markdown_path.read_text(encoding="utf-8")
+
+    demo_scores = {
+        "seo": 72,
+        "ux": 78,
+        "conversion": 64,
+        "automation": 58,
+        "overall_score": 68,
+    }
+    demo_website_data = {
+        "seo_signals": {
+            "homepage_title": "Lakeside Family Dental | Family Dental Practice in Austin",
+            "homepage_meta_description": "Fictional portfolio sample for a local dental practice in Austin.",
+            "homepage_h1": "Lakeside Family Dental",
+            "sample_h2_headings": ["Dental Services", "New Patient Visit", "Book Appointment"],
+            "total_images": 5,
+            "images_without_alt": 1,
+            "pages_scanned": 3,
+        },
+        "website_text": report_markdown[:2000],
+    }
+
+    json_path = output_dir / f"{sample_markdown_path.stem}.json"
+    pdf_path = output_dir / f"{sample_markdown_path.stem}.pdf"
+    manifest_path = output_dir / "portfolio_demo_manifest.json"
+
+    export_audit_json(json_path, business_info, demo_website_data, demo_scores, report_markdown, sample_markdown_path)
+    export_audit_pdf(pdf_path, business_info, demo_scores, report_markdown)
+
+    manifest = {
+        "business_name": business_info["business_name"],
+        "sample_input_path": str(sample_input_path),
+        "markdown_path": str(sample_markdown_path),
+        "json_path": str(json_path),
+        "pdf_path": str(pdf_path),
+        "generated_assets": [str(sample_markdown_path), str(json_path), str(pdf_path)],
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    manifest["manifest_path"] = str(manifest_path)
+    return manifest
+
+
 def add_report_title(report_markdown: str, business_info: dict) -> str:
     title = f"# Business Audit Report: {business_info['business_name']}"
     metadata = (
@@ -443,6 +557,9 @@ def run_audit_workflow(business_info: dict) -> Path:
 
     json_path = output_path.with_suffix(".json")
     export_audit_json(json_path, validated_info, website_data, score_snapshot, final_report, output_path)
+
+    pdf_path = output_path.with_suffix(".pdf")
+    export_audit_pdf(pdf_path, validated_info, score_snapshot, final_report)
     return output_path
 
 
@@ -458,6 +575,7 @@ def main() -> int:
         print("\nAudit complete.")
         print(f"Markdown report saved to: {output_path.resolve()}")
         print(f"JSON export saved to: {output_path.with_suffix('.json').resolve()}")
+        print(f"PDF report saved to: {output_path.with_suffix('.pdf').resolve()}")
         return 0
     except BusinessAuditError as exc:
         print(f"\nError: {exc}")

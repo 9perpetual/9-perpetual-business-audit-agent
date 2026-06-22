@@ -13,7 +13,7 @@ The agent:
 - calculates simple audit scores for SEO, UX, conversion, and automation
 - sends the business data, website content, SEO metadata, and score context to an OpenAI-compatible LLM API
 - generates a structured audit report
-- saves both a Markdown report and a JSON export
+- saves Markdown, JSON, and PDF versions of the audit
 
 The generated audit includes:
 - Executive Summary
@@ -43,8 +43,9 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 - requests
 - BeautifulSoup
 - Streamlit
-- JSON
 - Markdown output
+- JSON
+- PDF export with ReportLab
 - unittest for basic test coverage
 
 ## Project structure
@@ -53,6 +54,7 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 9-perpetual-business-audit-agent/
 ├── business_audit_agent.py
 ├── streamlit_app.py
+├── generate_portfolio_demo_assets.py
 ├── requirements.txt
 ├── .env.example
 ├── .gitignore
@@ -62,7 +64,10 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 ├── sample_input/
 │   └── fake_local_business.json
 └── sample_output/
-    └── lakeside_family_dental_audit.md
+    ├── lakeside_family_dental_audit.md
+    ├── lakeside_family_dental_audit.json
+    ├── lakeside_family_dental_audit.pdf
+    └── portfolio_demo_manifest.json
 ```
 
 ## Setup instructions
@@ -126,6 +131,7 @@ You will be prompted to enter:
 After the run completes, the agent saves:
 - a Markdown report in the `output/` folder
 - a JSON export in the `output/` folder with the same timestamped filename
+- a PDF version in the `output/` folder with the same timestamped filename
 
 ### Option 2: Streamlit web app
 
@@ -139,6 +145,7 @@ This opens a simple local web interface where you can:
 - preview the report in the browser
 - download the generated Markdown file
 - download the JSON export for dashboards or later automation
+- download a PDF version for client-style delivery
 
 ## Example input
 
@@ -157,9 +164,25 @@ There is also a portfolio sample input file here:
 
 A full sample output is included here:
 
-`sample_output/lakeside_family_dental_audit.md`
+- `sample_output/lakeside_family_dental_audit.md`
+- `sample_output/lakeside_family_dental_audit.json`
+- `sample_output/lakeside_family_dental_audit.pdf`
+- `sample_output/portfolio_demo_manifest.json`
 
 This sample demonstrates the style and structure of the generated report using a fictional local business.
+
+## Portfolio demo assets
+
+To regenerate the portfolio-ready sample assets, run:
+
+```bash
+python generate_portfolio_demo_assets.py
+```
+
+This refreshes:
+- the sample JSON export
+- the sample PDF report
+- the portfolio demo manifest
 
 ## Error handling included
 
@@ -192,7 +215,7 @@ This project demonstrates:
 - lightweight scoring logic for business audits
 - prompt engineering
 - structured report generation
-- JSON export for downstream automation
+- Markdown, JSON, and PDF export
 - error handling
 - basic automated testing
 - Streamlit UI development
@@ -210,7 +233,7 @@ This project demonstrates:
 
 Planned or possible upgrades:
 - replace heuristic scoring with model-assisted or rubric-based scoring
-- export PDF versions of the report
+- improve PDF styling with branding, tables, and charts
 - add FastAPI backend endpoints
 - build a Streamlit or simple web UI
 - save audits to a database

@@ -1,0 +1,12 @@
+{
+  "business_name": "Lakeside Family Dental",
+  "sample_input_path": "/Users/B1GBIZ/9-perpetual-business-audit-agent/sample_input/fake_local_business.json",
+  "markdown_path": "/Users/B1GBIZ/9-perpetual-business-audit-agent/sample_output/lakeside_family_dental_audit.md",
+  "json_path": "/Users/B1GBIZ/9-perpetual-business-audit-agent/sample_output/lakeside_family_dental_audit.json",
+  "pdf_path": "/Users/B1GBIZ/9-perpetual-business-audit-agent/sample_output/lakeside_family_dental_audit.pdf",
+  "generated_assets": [
+    "/Users/B1GBIZ/9-perpetual-business-audit-agent/sample_output/lakeside_family_dental_audit.md",
+    "/Users/B1GBIZ/9-perpetual-business-audit-agent/sample_output/lakeside_family_dental_audit.json",
+    "/Users/B1GBIZ/9-perpetual-business-audit-agent/sample_output/lakeside_family_dental_audit.pdf"
+  ]
+}

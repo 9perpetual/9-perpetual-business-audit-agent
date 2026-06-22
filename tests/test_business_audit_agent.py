@@ -212,6 +212,69 @@ class BusinessAuditAgentTests(unittest.TestCase):
         self.assertIn("Family dental care in Austin.", website_text)
         self.assertIn("Cleanings, implants, and cosmetic dentistry.", website_text)
 
+    def test_export_audit_pdf_creates_file_with_pdf_header(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_path = Path(tmpdir) / "audit.pdf"
+            business_info = {
+                "business_name": "Bright Smile Dental",
+                "website_url": "https://brightsmile.example",
+                "industry": "Dental Clinic",
+                "location": "Austin, Texas",
+            }
+            scores = {
+                "seo": 82,
+                "ux": 78,
+                "conversion": 74,
+                "automation": 68,
+                "overall_score": 76,
+            }
+
+            agent.export_audit_pdf(
+                pdf_path,
+                business_info,
+                scores,
+                "# Executive Summary\n\nStrong local positioning with conversion gaps.",
+            )
+
+            self.assertTrue(pdf_path.exists())
+            self.assertEqual(pdf_path.read_bytes()[:4], b"%PDF")
+
+    def test_generate_portfolio_demo_assets_creates_pdf_json_and_manifest(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sample_input_path = Path(tmpdir) / "fake_local_business.json"
+            sample_markdown_path = Path(tmpdir) / "lakeside_family_dental_audit.md"
+            sample_input_path.write_text(
+                json.dumps(
+                    {
+                        "business_name": "Lakeside Family Dental",
+                        "website_url": "https://www.lakesidefamilydental-example.com",
+                        "industry": "Family Dental Practice",
+                        "location": "Austin, Texas",
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            sample_markdown_path.write_text(
+                "# Business Audit Report: Lakeside Family Dental\n\n## Executive Summary\n\nDemo sample.",
+                encoding="utf-8",
+            )
+
+            assets = agent.generate_portfolio_demo_assets(
+                sample_input_path,
+                sample_markdown_path,
+                Path(tmpdir),
+            )
+
+            self.assertTrue(Path(assets["pdf_path"]).exists())
+            self.assertTrue(Path(assets["json_path"]).exists())
+            self.assertTrue(Path(assets["manifest_path"]).exists())
+
+            manifest = json.loads(Path(assets["manifest_path"]).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["business_name"], "Lakeside Family Dental")
+            self.assertEqual(manifest["pdf_path"], assets["pdf_path"])
+
+        
     def test_scrape_homepage_text_raises_friendly_error_for_request_failure(self):
         with patch("business_audit_agent.requests.get", side_effect=requests.RequestException("boom")):
             with self.assertRaises(agent.WebsiteScrapeError) as context:
@@ -306,6 +369,10 @@ class BusinessAuditAgentTests(unittest.TestCase):
             self.assertIn("scores", exported_data)
             self.assertEqual(exported_data["report_markdown_path"], str(output_path))
 
+            pdf_path = output_path.with_suffix(".pdf")
+            self.assertTrue(pdf_path.exists())
+            self.assertEqual(pdf_path.read_bytes()[:4], b"%PDF")
+
             agent.OUTPUT_DIR = original_output_dir
 
     def test_main_saves_report_and_returns_0_on_success(self):
@@ -349,6 +416,8 @@ class BusinessAuditAgentTests(unittest.TestCase):
             files = list(Path(tmpdir).glob("*.md"))
             self.assertEqual(len(files), 1)
             self.assertIn("Markdown report saved to:", output.getvalue())
+            self.assertIn("JSON export saved to:", output.getvalue())
+            self.assertIn("PDF report saved to:", output.getvalue())
 
             agent.OUTPUT_DIR = original_output_dir
 

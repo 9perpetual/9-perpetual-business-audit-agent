@@ -54,9 +54,13 @@ def main() -> None:
                     output_path = run_audit_workflow(business_info)
                     report_text = read_file_if_exists(output_path)
                     json_text = read_file_if_exists(output_path.with_suffix(".json"))
+                    pdf_bytes = output_path.with_suffix(".pdf").read_bytes() if output_path.with_suffix(".pdf").exists() else b""
 
                 st.success(
-                    f"Audit complete. Markdown saved to: {output_path.resolve()} | JSON saved to: {output_path.with_suffix('.json').resolve()}"
+                    "Audit complete. "
+                    f"Markdown saved to: {output_path.resolve()} | "
+                    f"JSON saved to: {output_path.with_suffix('.json').resolve()} | "
+                    f"PDF saved to: {output_path.with_suffix('.pdf').resolve()}"
                 )
                 st.download_button(
                     label="Download Markdown report",
@@ -70,6 +74,13 @@ def main() -> None:
                         data=json_text,
                         file_name=output_path.with_suffix(".json").name,
                         mime="application/json",
+                    )
+                if pdf_bytes:
+                    st.download_button(
+                        label="Download PDF report",
+                        data=pdf_bytes,
+                        file_name=output_path.with_suffix(".pdf").name,
+                        mime="application/pdf",
                     )
                 st.session_state["latest_report"] = report_text
             except BusinessAuditError as exc:
