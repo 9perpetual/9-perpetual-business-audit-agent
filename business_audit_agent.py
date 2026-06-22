@@ -227,7 +227,12 @@ def scrape_homepage_text(url: str, max_chars: int = 12000) -> str:
     return cleaned_text[:max_chars]
 
 
-def build_messages(business_info: dict, website_text: str, seo_signals: dict | None = None) -> list[dict]:
+def build_messages(
+    business_info: dict,
+    website_text: str,
+    seo_signals: dict | None = None,
+    score_snapshot: dict | None = None,
+) -> list[dict]:
     system_prompt = (
         "You are a senior AI business consultant and small-business growth strategist. "
         "Your job is to audit a local or small business website and produce a professional, practical, client-ready report. "
@@ -237,6 +242,9 @@ def build_messages(business_info: dict, website_text: str, seo_signals: dict | N
     )
 
     seo_snapshot = json.dumps(seo_signals or {}, indent=2)
+    if score_snapshot is None:
+        score_snapshot = calculate_audit_scores(website_text, seo_signals or {})
+    score_snapshot_json = json.dumps(score_snapshot, indent=2)
 
     user_prompt = f"""
 Create a business audit report for this company.
@@ -251,6 +259,9 @@ Website text collected from the homepage and key internal pages:
 
 SEO metadata snapshot:
 {seo_snapshot}
+
+Audit score snapshot:
+{score_snapshot_json}
 
 Write the report in Markdown.
 Audience: a real small business owner who wants clear improvement opportunities, not technical jargon.
@@ -271,6 +282,7 @@ Quality requirements:
 - Focus on revenue, trust, conversion, speed-to-lead, search visibility, and customer experience.
 - Use specific observations from the website text whenever possible.
 - Use the SEO metadata snapshot to comment on titles, meta descriptions, headings, and missing alt text when relevant.
+- Use the audit score snapshot as supporting context, but do not let the numbers replace real observations.
 - When evidence is limited, make cautious assumptions instead of pretending certainty.
 - Include a short assumptions note when website content is limited.
 - For recommendations, explain both the problem and the likely business consequence.
@@ -335,11 +347,72 @@ def slugify(value: str) -> str:
     return cleaned or "business-audit"
 
 
-def build_output_path(business_name: str) -> Path:
+def build_output_path(business_name: str, extension: str = ".md") -> Path:
     OUTPUT_DIR.mkdir(exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"{slugify(business_name)}_{timestamp}.md"
+    filename = f"{slugify(business_name)}_{timestamp}{extension}"
     return OUTPUT_DIR / filename
+
+
+def calculate_audit_scores(website_text: str, seo_signals: dict) -> dict:
+    lowercase_text = website_text.lower()
+
+    seo_score = 40
+    if seo_signals.get("homepage_title"):
+        seo_score += 20
+    if seo_signals.get("homepage_meta_description"):
+        seo_score += 15
+    if seo_signals.get("homepage_h1"):
+        seo_score += 10
+    if seo_signals.get("sample_h2_headings"):
+        seo_score += 10
+    if seo_signals.get("total_images", 0) > 0:
+        missing_alt_ratio = seo_signals.get("images_without_alt", 0) / max(seo_signals["total_images"], 1)
+        seo_score -= round(missing_alt_ratio * 20)
+    seo_score = max(0, min(100, seo_score))
+
+    ux_keywords = ["about", "contact", "hours", "location", "team", "services"]
+    ux_score = 45 + sum(8 for keyword in ux_keywords if keyword in lowercase_text)
+    ux_score += min(seo_signals.get("pages_scanned", 1) * 3, 12)
+    ux_score = max(0, min(100, ux_score))
+
+    conversion_keywords = ["book", "schedule", "call", "quote", "consult", "form", "contact"]
+    conversion_score = 35 + sum(9 for keyword in conversion_keywords if keyword in lowercase_text)
+    conversion_score = max(0, min(100, conversion_score))
+
+    automation_keywords = ["crm", "automation", "follow-up", "chat", "ai", "workflow", "email"]
+    automation_score = 30 + sum(10 for keyword in automation_keywords if keyword in lowercase_text)
+    if "form" in lowercase_text:
+        automation_score += 10
+    automation_score = max(0, min(100, automation_score))
+
+    overall_score = round((seo_score + ux_score + conversion_score + automation_score) / 4)
+    return {
+        "seo": seo_score,
+        "ux": ux_score,
+        "conversion": conversion_score,
+        "automation": automation_score,
+        "overall_score": overall_score,
+    }
+
+
+def export_audit_json(
+    json_path: Path,
+    business_info: dict,
+    website_data: dict,
+    scores: dict,
+    report_markdown: str,
+    markdown_path: Path,
+) -> None:
+    payload = {
+        "business_info": business_info,
+        "seo_signals": website_data["seo_signals"],
+        "scores": scores,
+        "website_text_excerpt": website_data["website_text"][:2000],
+        "report_markdown": report_markdown,
+        "report_markdown_path": str(markdown_path),
+    }
+    json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
 def add_report_title(report_markdown: str, business_info: dict) -> str:
@@ -355,16 +428,21 @@ def add_report_title(report_markdown: str, business_info: dict) -> str:
 def run_audit_workflow(business_info: dict) -> Path:
     validated_info = validate_business_info(dict(business_info))
     website_data = scrape_website_data(validated_info["website_url"])
+    score_snapshot = calculate_audit_scores(website_data["website_text"], website_data["seo_signals"])
     messages = build_messages(
         validated_info,
         website_data["website_text"],
         website_data["seo_signals"],
+        score_snapshot,
     )
     report_markdown = call_llm(messages)
 
     final_report = add_report_title(report_markdown, validated_info)
-    output_path = build_output_path(validated_info["business_name"])
+    output_path = build_output_path(validated_info["business_name"], extension=".md")
     output_path.write_text(final_report, encoding="utf-8")
+
+    json_path = output_path.with_suffix(".json")
+    export_audit_json(json_path, validated_info, website_data, score_snapshot, final_report, output_path)
     return output_path
 
 
@@ -379,6 +457,7 @@ def main() -> int:
 
         print("\nAudit complete.")
         print(f"Markdown report saved to: {output_path.resolve()}")
+        print(f"JSON export saved to: {output_path.with_suffix('.json').resolve()}")
         return 0
     except BusinessAuditError as exc:
         print(f"\nError: {exc}")

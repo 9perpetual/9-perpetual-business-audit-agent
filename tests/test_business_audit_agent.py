@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -46,6 +47,8 @@ class BusinessAuditAgentTests(unittest.TestCase):
         self.assertIn("homepage and key internal pages", user_prompt)
         self.assertIn("SEO metadata snapshot", user_prompt)
         self.assertIn("images_without_alt", user_prompt)
+        self.assertIn("Audit score snapshot", user_prompt)
+        self.assertIn("overall_score", user_prompt)
 
     def test_extract_internal_links_returns_unique_same_domain_links(self):
         html = """
@@ -97,6 +100,28 @@ class BusinessAuditAgentTests(unittest.TestCase):
         self.assertEqual(seo_signals["h2_headings"], ["Dental Services", "Meet the Team"])
         self.assertEqual(seo_signals["total_images"], 3)
         self.assertEqual(seo_signals["images_without_alt"], 2)
+
+    def test_calculate_audit_scores_returns_category_scores_and_overall_score(self):
+        website_text = (
+            "Bright Smile Dental offers family dentistry, implants, emergency visits, online booking, "
+            "insurance information, testimonials, and contact details for Austin families."
+        )
+        seo_signals = {
+            "homepage_title": "Bright Smile Dental | Austin Family Dentist",
+            "homepage_meta_description": "Friendly family dentistry and implants in Austin.",
+            "homepage_h1": "Bright Smile Dental",
+            "sample_h2_headings": ["Dental Services", "Meet the Team", "Book Online"],
+            "pages_scanned": 3,
+            "images_without_alt": 1,
+            "total_images": 6,
+        }
+
+        scores = agent.calculate_audit_scores(website_text, seo_signals)
+
+        self.assertEqual(set(scores), {"seo", "ux", "conversion", "automation", "overall_score"})
+        self.assertTrue(all(isinstance(value, int) for value in scores.values()))
+        self.assertGreaterEqual(scores["overall_score"], 0)
+        self.assertLessEqual(scores["overall_score"], 100)
 
     def test_scrape_website_data_collects_text_and_homepage_seo_snapshot(self):
         home_response = Mock()
@@ -273,6 +298,13 @@ class BusinessAuditAgentTests(unittest.TestCase):
             self.assertTrue(output_path.exists())
             self.assertEqual(output_path.suffix, ".md")
             self.assertIn("Test Business", output_path.read_text(encoding="utf-8"))
+
+            json_path = output_path.with_suffix(".json")
+            self.assertTrue(json_path.exists())
+            exported_data = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(exported_data["business_info"]["business_name"], "Test Business")
+            self.assertIn("scores", exported_data)
+            self.assertEqual(exported_data["report_markdown_path"], str(output_path))
 
             agent.OUTPUT_DIR = original_output_dir
 

@@ -53,14 +53,24 @@ def main() -> None:
                 with st.spinner("Scraping website and generating audit report..."):
                     output_path = run_audit_workflow(business_info)
                     report_text = read_file_if_exists(output_path)
+                    json_text = read_file_if_exists(output_path.with_suffix(".json"))
 
-                st.success(f"Audit complete. Report saved to: {output_path.resolve()}")
+                st.success(
+                    f"Audit complete. Markdown saved to: {output_path.resolve()} | JSON saved to: {output_path.with_suffix('.json').resolve()}"
+                )
                 st.download_button(
                     label="Download Markdown report",
                     data=report_text,
                     file_name=output_path.name,
                     mime="text/markdown",
                 )
+                if json_text:
+                    st.download_button(
+                        label="Download JSON export",
+                        data=json_text,
+                        file_name=output_path.with_suffix(".json").name,
+                        mime="application/json",
+                    )
                 st.session_state["latest_report"] = report_text
             except BusinessAuditError as exc:
                 st.error(str(exc))

@@ -10,9 +10,10 @@ The agent:
 - asks the user for business information
 - scrapes readable text from the homepage plus a few important internal pages
 - extracts basic SEO signals like title tags, meta descriptions, headings, and image alt-text gaps
-- sends the business data, website content, and SEO metadata to an OpenAI-compatible LLM API
+- calculates simple audit scores for SEO, UX, conversion, and automation
+- sends the business data, website content, SEO metadata, and score context to an OpenAI-compatible LLM API
 - generates a structured audit report
-- saves the final report as a Markdown file
+- saves both a Markdown report and a JSON export
 
 The generated audit includes:
 - Executive Summary
@@ -122,7 +123,9 @@ You will be prompted to enter:
 - industry
 - location
 
-After the run completes, the agent saves a Markdown report in the `output/` folder.
+After the run completes, the agent saves:
+- a Markdown report in the `output/` folder
+- a JSON export in the `output/` folder with the same timestamped filename
 
 ### Option 2: Streamlit web app
 
@@ -135,6 +138,7 @@ This opens a simple local web interface where you can:
 - generate an audit without using the terminal
 - preview the report in the browser
 - download the generated Markdown file
+- download the JSON export for dashboards or later automation
 
 ## Example input
 
@@ -185,8 +189,10 @@ This project demonstrates:
 - API integration
 - web scraping
 - SEO metadata extraction
+- lightweight scoring logic for business audits
 - prompt engineering
 - structured report generation
+- JSON export for downstream automation
 - error handling
 - basic automated testing
 - Streamlit UI development
@@ -203,8 +209,8 @@ This project demonstrates:
 ## Future improvements
 
 Planned or possible upgrades:
-- score the audit numerically by category
-- export JSON and PDF versions of the report
+- replace heuristic scoring with model-assisted or rubric-based scoring
+- export PDF versions of the report
 - add FastAPI backend endpoints
 - build a Streamlit or simple web UI
 - save audits to a database
