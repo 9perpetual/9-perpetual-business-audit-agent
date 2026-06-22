@@ -1,0 +1,206 @@
+# 9 Perpetual Business Audit Agent
+
+A Python-based AI agent that takes a business name, website URL, industry, and location, then generates a structured business audit report in Markdown.
+
+This project was built as a beginner-friendly portfolio piece for AI Solutions Engineering / Agentic Engineering. It combines web scraping, prompt engineering, API integration, structured output generation, and practical business analysis into one workflow.
+
+## What this project does
+
+The agent:
+- asks the user for business information
+- scrapes readable text from a business website homepage
+- sends the business data and website content to an OpenAI-compatible LLM API
+- generates a structured audit report
+- saves the final report as a Markdown file
+
+The generated audit includes:
+- Executive Summary
+- Website First Impression
+- Lead Capture Problems
+- SEO Issues
+- Customer Journey Issues
+- AI Automation Opportunities
+- Suggested Service Package
+- Estimated Business Impact
+- Proposal Draft
+
+## Why it matters
+
+Many small businesses have websites that look acceptable on the surface but still lose leads because of weak conversion paths, poor follow-up systems, unclear messaging, or missing automation.
+
+This project demonstrates how an AI agent can turn raw website content into a practical business audit that could help:
+- consultants identify opportunities faster
+- agencies create faster prospecting workflows
+- small business owners understand missed revenue opportunities
+- AI engineers build agentic tools that connect scraping, analysis, and report generation
+
+## Tech stack used
+
+- Python
+- OpenAI API or compatible LLM API
+- requests
+- BeautifulSoup
+- JSON
+- Markdown output
+- unittest for basic test coverage
+
+## Project structure
+
+```text
+9-perpetual-business-audit-agent/
+├── business_audit_agent.py
+├── requirements.txt
+├── .env.example
+├── .gitignore
+├── README.md
+├── tests/
+│   └── test_business_audit_agent.py
+├── sample_input/
+│   └── fake_local_business.json
+└── sample_output/
+    └── lakeside_family_dental_audit.md
+```
+
+## Setup instructions
+
+### 1. Go into the project folder
+
+```bash
+cd /Users/B1GBIZ/9-perpetual-business-audit-agent
+```
+
+### 2. Create a virtual environment
+
+```bash
+python3 -m venv .venv
+```
+
+### 3. Activate the virtual environment
+
+```bash
+source .venv/bin/activate
+```
+
+### 4. Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 5. Create your environment file
+
+```bash
+cp .env.example .env
+```
+
+### 6. Add your API key to .env
+
+Example:
+
+```env
+OPENAI_API_KEY=your_real_api_key_here
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_BASE_URL=https://api.openai.com/v1
+```
+
+If you are using another OpenAI-compatible provider, update `OPENAI_MODEL` and `OPENAI_BASE_URL` accordingly.
+
+## How to run the project
+
+```bash
+python business_audit_agent.py
+```
+
+You will be prompted to enter:
+- business name
+- website URL
+- industry
+- location
+
+After the run completes, the agent saves a Markdown report in the `output/` folder.
+
+## Example input
+
+```text
+Business name: Lakeside Family Dental
+Website URL: https://www.lakesidefamilydental-example.com
+Industry: Family Dental Practice
+Location: Austin, Texas
+```
+
+There is also a portfolio sample input file here:
+
+`sample_input/fake_local_business.json`
+
+## Example output
+
+A full sample output is included here:
+
+`sample_output/lakeside_family_dental_audit.md`
+
+This sample demonstrates the style and structure of the generated report using a fictional local business.
+
+## Error handling included
+
+The project currently handles:
+- missing business name
+- missing website URL
+- missing industry
+- missing location
+- broken website requests
+- websites with no readable text
+- failed LLM API requests
+- malformed or empty API responses
+
+## Running tests
+
+```bash
+source .venv/bin/activate
+PYTHONPATH=. python -m unittest discover -s tests -v
+```
+
+## Portfolio value
+
+This project demonstrates:
+- Python scripting
+- API integration
+- web scraping
+- prompt engineering
+- structured report generation
+- error handling
+- basic automated testing
+- practical AI agent workflow design
+
+## Current limitations
+
+- only scrapes the homepage, not deeper site pages
+- does not yet extract metadata like title tags or meta descriptions directly
+- depends on website text quality and accessibility
+- audit quality depends on the chosen language model
+- currently runs as a CLI script, not a web app
+
+## Future improvements
+
+Planned or possible upgrades:
+- scrape multiple pages instead of only the homepage
+- detect title tags, meta descriptions, headings, and missing alt text
+- score the audit numerically by category
+- export JSON and PDF versions of the report
+- add FastAPI backend endpoints
+- build a Streamlit or simple web UI
+- save audits to a database
+- support reusable prompt templates by industry
+- generate outreach email drafts from the audit
+- add richer SEO checks and local SEO heuristics
+
+## Suggested GitHub description
+
+A Python AI agent that audits small business websites, identifies missed growth opportunities, and generates structured Markdown business reports.
+
+## Suggested resume / portfolio blurb
+
+Built a Python-based AI business audit agent that scrapes website content, analyzes business positioning with an OpenAI-compatible LLM, and generates structured audit reports with conversion, SEO, customer journey, and automation recommendations.
+
+## License
+
+Use this project as a portfolio/demo project unless you choose to add a license file later.

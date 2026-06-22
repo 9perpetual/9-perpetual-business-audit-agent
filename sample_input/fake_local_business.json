@@ -1,0 +1,28 @@
+{
+  "business_name": "Lakeside Family Dental",
+  "website_url": "https://www.lakesidefamilydental-example.com",
+  "industry": "Family Dental Practice",
+  "location": "Austin, Texas",
+  "notes": {
+    "business_type": "General and family dentistry",
+    "target_customers": [
+      "Families with children",
+      "Young professionals",
+      "Adults seeking cosmetic dentistry"
+    ],
+    "services": [
+      "Routine cleanings",
+      "Teeth whitening",
+      "Dental implants",
+      "Emergency dental care",
+      "Invisalign consultations"
+    ],
+    "assumed_website_observations": [
+      "Homepage has a friendly hero headline but no clear primary call-to-action above the fold",
+      "Phone number is visible but booking options are not emphasized",
+      "Service pages appear limited or thin",
+      "Testimonials exist but are not prominently featured near conversion points",
+      "No obvious live chat, instant intake form, or automated follow-up system is visible"
+    ]
+  }
+}
