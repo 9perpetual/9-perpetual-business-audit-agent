@@ -43,6 +43,7 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 - requests
 - BeautifulSoup
 - Streamlit
+- FastAPI
 - Markdown output
 - JSON
 - PDF export with ReportLab
@@ -53,6 +54,7 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 ```text
 9-perpetual-business-audit-agent/
 ├── business_audit_agent.py
+├── api.py
 ├── streamlit_app.py
 ├── generate_portfolio_demo_assets.py
 ├── requirements.txt
@@ -147,6 +149,40 @@ This opens a simple local web interface where you can:
 - download the JSON export for dashboards or later automation
 - download a PDF version for client-style delivery
 
+### Option 3: FastAPI backend
+
+```bash
+uvicorn api:app --reload
+```
+
+This starts a local API server.
+
+Useful endpoints:
+- `GET /health`
+- `POST /audit`
+
+Interactive docs:
+- `http://127.0.0.1:8000/docs`
+
+Example request:
+
+```bash
+curl -X POST http://127.0.0.1:8000/audit \
+  -H "Content-Type: application/json" \
+  -d '{
+    "business_name": "Lakeside Family Dental",
+    "website_url": "https://www.lakesidefamilydental-example.com",
+    "industry": "Family Dental Practice",
+    "location": "Austin, Texas"
+  }'
+```
+
+The API returns:
+- generated Markdown report text
+- score snapshot
+- SEO snapshot
+- artifact paths for Markdown, JSON, and PDF outputs
+
 ## Example input
 
 ```text
@@ -216,6 +252,7 @@ This project demonstrates:
 - prompt engineering
 - structured report generation
 - Markdown, JSON, and PDF export
+- FastAPI backend development
 - error handling
 - basic automated testing
 - Streamlit UI development
@@ -227,15 +264,15 @@ This project demonstrates:
 - SEO checks are still lightweight and do not yet include full technical SEO auditing
 - depends on website text quality and accessibility
 - audit quality depends on the chosen language model
-- currently runs as both a CLI script and a simple Streamlit app, but not yet as a production web app
+- currently includes CLI, Streamlit, and a basic FastAPI layer, but not full production auth, queueing, or async job handling
 
 ## Future improvements
 
 Planned or possible upgrades:
 - replace heuristic scoring with model-assisted or rubric-based scoring
 - improve PDF styling with branding, tables, and charts
-- add FastAPI backend endpoints
-- build a Streamlit or simple web UI
+- add authentication, background jobs, and persistent storage to the FastAPI layer
+- build a richer frontend on top of the API
 - save audits to a database
 - support reusable prompt templates by industry
 - generate outreach email drafts from the audit
