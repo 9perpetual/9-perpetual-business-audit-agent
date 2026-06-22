@@ -8,7 +8,7 @@ This project was built as a beginner-friendly portfolio piece for AI Solutions E
 
 The agent:
 - asks the user for business information
-- scrapes readable text from a business website homepage
+- scrapes readable text from the homepage plus a few important internal pages
 - sends the business data and website content to an OpenAI-compatible LLM API
 - generates a structured audit report
 - saves the final report as a Markdown file
@@ -167,6 +167,7 @@ The project currently handles:
 - websites with no readable text
 - failed LLM API requests
 - malformed or empty API responses
+- skipped internal pages that fail while still using any other pages that were successfully scraped
 
 ## Running tests
 
@@ -190,7 +191,7 @@ This project demonstrates:
 
 ## Current limitations
 
-- only scrapes the homepage, not deeper site pages
+- currently follows only a small number of internal links, not the full website
 - does not yet extract metadata like title tags or meta descriptions directly
 - depends on website text quality and accessibility
 - audit quality depends on the chosen language model
@@ -199,7 +200,6 @@ This project demonstrates:
 ## Future improvements
 
 Planned or possible upgrades:
-- scrape multiple pages instead of only the homepage
 - detect title tags, meta descriptions, headings, and missing alt text
 - score the audit numerically by category
 - export JSON and PDF versions of the report

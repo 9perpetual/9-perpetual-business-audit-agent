@@ -3,6 +3,7 @@ import os
 import re
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urljoin, urlparse, urlunparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -82,8 +83,8 @@ def validate_business_info(business_info: dict) -> dict:
     return business_info
 
 
-def scrape_homepage_text(url: str, max_chars: int = 12000) -> str:
-    headers = {
+def build_request_headers() -> dict:
+    return {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
             "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -91,21 +92,92 @@ def scrape_homepage_text(url: str, max_chars: int = 12000) -> str:
         )
     }
 
+
+def fetch_page_html(url: str) -> str:
     try:
-        response = requests.get(url, headers=headers, timeout=20)
+        response = requests.get(url, headers=build_request_headers(), timeout=20)
         response.raise_for_status()
     except requests.RequestException as exc:
         raise WebsiteScrapeError(
             f"Could not retrieve website content from {url}. Please check the URL and try again."
         ) from exc
 
-    soup = BeautifulSoup(response.text, "html.parser")
+    return response.text
+
+
+def extract_readable_text(html: str) -> str:
+    soup = BeautifulSoup(html, "html.parser")
 
     for tag in soup(["script", "style", "noscript", "svg"]):
         tag.decompose()
 
     text = soup.get_text(separator=" ")
-    cleaned_text = re.sub(r"\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def canonicalize_url(url: str) -> str:
+    parsed = urlparse(url)
+    normalized_path = parsed.path.rstrip("/") or "/"
+    cleaned = parsed._replace(fragment="", query="", path=normalized_path)
+    return urlunparse(cleaned)
+
+
+def extract_internal_links(base_url: str, html: str, max_links: int = 4) -> list[str]:
+    soup = BeautifulSoup(html, "html.parser")
+    base_domain = urlparse(base_url).netloc
+    links = []
+    seen = set()
+
+    for anchor in soup.find_all("a", href=True):
+        href = anchor["href"].strip()
+        if not href or href.startswith(("#", "mailto:", "tel:", "javascript:")):
+            continue
+
+        absolute_url = canonicalize_url(urljoin(base_url, href))
+        parsed = urlparse(absolute_url)
+        if parsed.scheme not in {"http", "https"}:
+            continue
+        if parsed.netloc != base_domain:
+            continue
+        if absolute_url == canonicalize_url(base_url):
+            continue
+        if absolute_url in seen:
+            continue
+
+        seen.add(absolute_url)
+        links.append(absolute_url)
+        if len(links) >= max_links:
+            break
+
+    return links
+
+
+def scrape_website_text(url: str, max_pages: int = 3, max_chars: int = 12000) -> str:
+    homepage_html = fetch_page_html(url)
+    collected_chunks = [extract_readable_text(homepage_html)]
+
+    for link in extract_internal_links(url, homepage_html, max_links=max_pages - 1):
+        try:
+            page_html = fetch_page_html(link)
+            page_text = extract_readable_text(page_html)
+        except WebsiteScrapeError:
+            continue
+
+        if page_text:
+            collected_chunks.append(page_text)
+
+    combined_text = "\n\n".join(chunk for chunk in collected_chunks if chunk).strip()
+    if not combined_text:
+        raise WebsiteScrapeError(
+            "No readable website text was found on the homepage. Try a different page or website."
+        )
+
+    return combined_text[:max_chars]
+
+
+def scrape_homepage_text(url: str, max_chars: int = 12000) -> str:
+    html = fetch_page_html(url)
+    cleaned_text = extract_readable_text(html)
 
     if not cleaned_text:
         raise WebsiteScrapeError(
@@ -130,7 +202,7 @@ Create a business audit report for this company.
 Business details:
 {json.dumps(business_info, indent=2)}
 
-Website homepage text:
+Website text collected from the homepage and key internal pages:
 \"\"\"
 {website_text}
 \"\"\"
@@ -236,7 +308,7 @@ def add_report_title(report_markdown: str, business_info: dict) -> str:
 
 def run_audit_workflow(business_info: dict) -> Path:
     validated_info = validate_business_info(dict(business_info))
-    website_text = scrape_homepage_text(validated_info["website_url"])
+    website_text = scrape_website_text(validated_info["website_url"])
     messages = build_messages(validated_info, website_text)
     report_markdown = call_llm(messages)
 
@@ -252,7 +324,7 @@ def main() -> int:
     try:
         business_info = validate_business_info(ask_business_details())
 
-        print("\nScraping website homepage...")
+        print("\nScraping website pages...")
         output_path = run_audit_workflow(business_info)
 
         print("\nAudit complete.")
