@@ -234,6 +234,18 @@ def add_report_title(report_markdown: str, business_info: dict) -> str:
     return f"{title}{metadata}\n\n{report_markdown}"
 
 
+def run_audit_workflow(business_info: dict) -> Path:
+    validated_info = validate_business_info(dict(business_info))
+    website_text = scrape_homepage_text(validated_info["website_url"])
+    messages = build_messages(validated_info, website_text)
+    report_markdown = call_llm(messages)
+
+    final_report = add_report_title(report_markdown, validated_info)
+    output_path = build_output_path(validated_info["business_name"])
+    output_path.write_text(final_report, encoding="utf-8")
+    return output_path
+
+
 def main() -> int:
     load_env_file()
 
@@ -241,15 +253,7 @@ def main() -> int:
         business_info = validate_business_info(ask_business_details())
 
         print("\nScraping website homepage...")
-        website_text = scrape_homepage_text(business_info["website_url"])
-
-        print("Sending website content to the AI model...")
-        messages = build_messages(business_info, website_text)
-        report_markdown = call_llm(messages)
-
-        final_report = add_report_title(report_markdown, business_info)
-        output_path = build_output_path(business_info["business_name"])
-        output_path.write_text(final_report, encoding="utf-8")
+        output_path = run_audit_workflow(business_info)
 
         print("\nAudit complete.")
         print(f"Markdown report saved to: {output_path.resolve()}")

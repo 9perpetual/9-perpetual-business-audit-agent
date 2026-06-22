@@ -79,6 +79,28 @@ class BusinessAuditAgentTests(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertIn("Website URL is required", output.getvalue())
 
+    def test_run_audit_workflow_saves_report_and_returns_output_path(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            original_output_dir = agent.OUTPUT_DIR
+            agent.OUTPUT_DIR = Path(tmpdir)
+
+            business_info = {
+                "business_name": "Test Business",
+                "website_url": "example.com",
+                "industry": "Plumbing",
+                "location": "Dallas, Texas",
+            }
+
+            with patch("business_audit_agent.scrape_homepage_text", return_value="Welcome to Test Business"):
+                with patch("business_audit_agent.call_llm", return_value="# Executive Summary\n\nStrong business."):
+                    output_path = agent.run_audit_workflow(business_info)
+
+            self.assertTrue(output_path.exists())
+            self.assertEqual(output_path.suffix, ".md")
+            self.assertIn("Test Business", output_path.read_text(encoding="utf-8"))
+
+            agent.OUTPUT_DIR = original_output_dir
+
     def test_main_saves_report_and_returns_0_on_success(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             original_output_dir = agent.OUTPUT_DIR

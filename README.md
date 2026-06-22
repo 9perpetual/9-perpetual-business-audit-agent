@@ -40,6 +40,7 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 - OpenAI API or compatible LLM API
 - requests
 - BeautifulSoup
+- Streamlit
 - JSON
 - Markdown output
 - unittest for basic test coverage
@@ -49,6 +50,7 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 ```text
 9-perpetual-business-audit-agent/
 ├── business_audit_agent.py
+├── streamlit_app.py
 ├── requirements.txt
 ├── .env.example
 ├── .gitignore
@@ -107,6 +109,8 @@ If you are using another OpenAI-compatible provider, update `OPENAI_MODEL` and `
 
 ## How to run the project
 
+### Option 1: Command-line version
+
 ```bash
 python business_audit_agent.py
 ```
@@ -118,6 +122,18 @@ You will be prompted to enter:
 - location
 
 After the run completes, the agent saves a Markdown report in the `output/` folder.
+
+### Option 2: Streamlit web app
+
+```bash
+streamlit run streamlit_app.py
+```
+
+This opens a simple local web interface where you can:
+- enter business details in a form
+- generate an audit without using the terminal
+- preview the report in the browser
+- download the generated Markdown file
 
 ## Example input
 
@@ -169,6 +185,7 @@ This project demonstrates:
 - structured report generation
 - error handling
 - basic automated testing
+- Streamlit UI development
 - practical AI agent workflow design
 
 ## Current limitations
@@ -177,7 +194,7 @@ This project demonstrates:
 - does not yet extract metadata like title tags or meta descriptions directly
 - depends on website text quality and accessibility
 - audit quality depends on the chosen language model
-- currently runs as a CLI script, not a web app
+- currently runs as both a CLI script and a simple Streamlit app, but not yet as a production web app
 
 ## Future improvements
 
