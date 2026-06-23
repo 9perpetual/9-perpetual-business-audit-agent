@@ -55,6 +55,7 @@ This project demonstrates how an AI agent can turn raw website content into a pr
 9-perpetual-business-audit-agent/
 ├── business_audit_agent.py
 ├── api.py
+├── audit_storage.py
 ├── streamlit_app.py
 ├── generate_portfolio_demo_assets.py
 ├── requirements.txt
@@ -182,6 +183,14 @@ The API returns:
 - score snapshot
 - SEO snapshot
 - artifact paths for Markdown, JSON, and PDF outputs
+- a persistent `audit_id` for lookup later
+
+Additional history endpoints:
+- `GET /audits` to list saved audit runs
+- `GET /audits/{audit_id}` to fetch one saved audit
+
+Saved audit history is stored in a simple SQLite database at:
+- `data/audit_history.db`
 
 ## Example input
 
@@ -233,6 +242,7 @@ The project currently handles:
 - malformed or empty API responses
 - skipped internal pages that fail while still using any other pages that were successfully scraped
 - missing SEO metadata fields by falling back to empty values instead of crashing
+- missing audit history records by returning a clean API 404 response
 
 ## Running tests
 
@@ -253,6 +263,7 @@ This project demonstrates:
 - structured report generation
 - Markdown, JSON, and PDF export
 - FastAPI backend development
+- SQLite audit history persistence
 - error handling
 - basic automated testing
 - Streamlit UI development
@@ -264,16 +275,16 @@ This project demonstrates:
 - SEO checks are still lightweight and do not yet include full technical SEO auditing
 - depends on website text quality and accessibility
 - audit quality depends on the chosen language model
-- currently includes CLI, Streamlit, and a basic FastAPI layer, but not full production auth, queueing, or async job handling
+- currently includes CLI, Streamlit, a basic FastAPI layer, and SQLite history, but not full production auth, queueing, async job handling, or multi-user isolation
 
 ## Future improvements
 
 Planned or possible upgrades:
 - replace heuristic scoring with model-assisted or rubric-based scoring
 - improve PDF styling with branding, tables, and charts
-- add authentication, background jobs, and persistent storage to the FastAPI layer
+- add authentication, background jobs, and persistent storage beyond SQLite to the FastAPI layer
 - build a richer frontend on top of the API
-- save audits to a database
+- add filtering/search over audit history
 - support reusable prompt templates by industry
 - generate outreach email drafts from the audit
 - add richer SEO checks and local SEO heuristics
