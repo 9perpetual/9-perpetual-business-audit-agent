@@ -114,9 +114,17 @@ Example:
 OPENAI_API_KEY=your_real_api_key_here
 OPENAI_MODEL=gpt-4o-mini
 OPENAI_BASE_URL=https://api.openai.com/v1
+BUSINESS_AUDIT_API_KEY=choose_a_long_random_api_key_here
+BUSINESS_AUDIT_RATE_LIMIT_REQUESTS=60
+BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS=60
 ```
 
 If you are using another OpenAI-compatible provider, update `OPENAI_MODEL` and `OPENAI_BASE_URL` accordingly.
+
+For the FastAPI backend:
+- `BUSINESS_AUDIT_API_KEY` protects the audit/history/download endpoints.
+- `BUSINESS_AUDIT_RATE_LIMIT_REQUESTS` sets how many protected requests are allowed during the time window.
+- `BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS` sets the size of that rate-limit window.
 
 ## How to run the project
 
@@ -161,12 +169,12 @@ This starts a local API server.
 
 Useful endpoints:
 - `GET /health`
-- `POST /audit`
-- `GET /audits?search=Bright&limit=10&offset=0`
-- `GET /audits/{audit_id}`
-- `GET /audits/{audit_id}/markdown`
-- `GET /audits/{audit_id}/json`
-- `GET /audits/{audit_id}/pdf`
+- `POST /audit` (protected)
+- `GET /audits?search=Bright&limit=10&offset=0` (protected)
+- `GET /audits/{audit_id}` (protected)
+- `GET /audits/{audit_id}/markdown` (protected)
+- `GET /audits/{audit_id}/json` (protected)
+- `GET /audits/{audit_id}/pdf` (protected)
 
 Interactive docs:
 - `http://127.0.0.1:8000/docs`
@@ -176,12 +184,20 @@ Example request:
 ```bash
 curl -X POST http://127.0.0.1:8000/audit \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: $BUSINESS_AUDIT_API_KEY" \
   -d '{
     "business_name": "Lakeside Family Dental",
     "website_url": "https://www.lakesidefamilydental-example.com",
     "industry": "Family Dental Practice",
     "location": "Austin, Texas"
   }'
+```
+
+Example history request:
+
+```bash
+curl "http://127.0.0.1:8000/audits?search=Dental&limit=5" \
+  -H "X-API-Key: $BUSINESS_AUDIT_API_KEY"
 ```
 
 The API returns:
@@ -259,6 +275,9 @@ The project currently handles:
 - missing SEO metadata fields by falling back to empty values instead of crashing
 - missing audit history records by returning a clean API 404 response
 - API status code mapping for validation errors vs upstream AI/scraping failures
+- missing API key headers on protected endpoints
+- invalid API keys on protected endpoints
+- rate limit enforcement on protected endpoints
 
 ## Running tests
 
@@ -283,6 +302,8 @@ This project demonstrates:
 - FastAPI backend development
 - typed API responses with pagination/search for audit history
 - SQLite audit history persistence
+- API key authentication for protected FastAPI endpoints
+- in-memory rate limiting for protected FastAPI endpoints
 - error handling
 - basic automated testing
 - Streamlit UI development
@@ -295,14 +316,16 @@ This project demonstrates:
 - URL safety checks reduce many obvious SSRF cases, but DNS can still change between validation and request time and this project does not implement a full production-grade outbound allow/deny policy
 - depends on website text quality and accessibility
 - audit quality depends on the chosen language model
-- currently includes CLI, Streamlit, a basic FastAPI layer, and SQLite history, but not full production auth, queueing, async job handling, or multi-user isolation
+- current API protection uses one shared API key and an in-memory rate limiter, so it is better suited to demos and small deployments than horizontally scaled production infrastructure
+- currently includes CLI, Streamlit, a FastAPI layer, and SQLite history, but not user accounts, background queues, async job handling, or multi-user isolation
 
 ## Future improvements
 
 Planned or possible upgrades:
 - replace heuristic scoring with model-assisted or rubric-based scoring
 - improve PDF styling with branding, tables, and charts
-- add authentication, rate limiting, background jobs, and persistent storage beyond SQLite to the FastAPI layer
+- move from one shared API key to per-user auth, stronger secret rotation, and shared/distributed rate limiting
+- add background jobs and persistent storage beyond SQLite to the FastAPI layer
 - build a richer frontend on top of the API
 - add a production-grade outbound allow/deny policy and stronger transport controls for SSRF hardening
 - support reusable prompt templates by industry

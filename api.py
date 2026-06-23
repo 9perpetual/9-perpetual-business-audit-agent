@@ -1,7 +1,9 @@
 import json
+import os
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -20,7 +22,11 @@ from business_audit_agent import (
 DATABASE_PATH = Path("data/audit_history.db")
 PROJECT_ROOT = Path.cwd().resolve()
 SAMPLE_OUTPUT_DIR = (PROJECT_ROOT / "sample_output").resolve()
-app = FastAPI(title="9 Perpetual Business Audit Agent API", version="0.3.0")
+DEFAULT_RATE_LIMIT_REQUESTS = 60
+DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60
+API_KEY_HEADER_NAME = "X-API-Key"
+RATE_LIMIT_STORAGE: dict[str, list[float]] = {}
+app = FastAPI(title="9 Perpetual Business Audit Agent API", version="0.4.0")
 
 
 class AuditRequest(BaseModel):
@@ -82,6 +88,62 @@ class AuditDetailResponse(AuditResponse):
 
 def _artifact_reference(path: Path) -> str:
     return str(Path(path.parent.name) / path.name)
+
+
+def get_configured_api_key() -> str:
+    api_key = os.getenv("BUSINESS_AUDIT_API_KEY", "").strip()
+    if not api_key:
+        raise ConfigurationError("Missing BUSINESS_AUDIT_API_KEY environment variable.")
+    return api_key
+
+
+def get_rate_limit_requests() -> int:
+    raw_value = os.getenv("BUSINESS_AUDIT_RATE_LIMIT_REQUESTS", str(DEFAULT_RATE_LIMIT_REQUESTS)).strip()
+    try:
+        parsed = int(raw_value)
+    except ValueError as exc:
+        raise ConfigurationError("BUSINESS_AUDIT_RATE_LIMIT_REQUESTS must be an integer.") from exc
+    if parsed < 1:
+        raise ConfigurationError("BUSINESS_AUDIT_RATE_LIMIT_REQUESTS must be greater than 0.")
+    return parsed
+
+
+def get_rate_limit_window_seconds() -> int:
+    raw_value = os.getenv("BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS", str(DEFAULT_RATE_LIMIT_WINDOW_SECONDS)).strip()
+    try:
+        parsed = int(raw_value)
+    except ValueError as exc:
+        raise ConfigurationError("BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS must be an integer.") from exc
+    if parsed < 1:
+        raise ConfigurationError("BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS must be greater than 0.")
+    return parsed
+
+
+def verify_api_key(x_api_key: str | None = Header(default=None, alias=API_KEY_HEADER_NAME)) -> str:
+    expected_api_key = get_configured_api_key()
+    if not x_api_key:
+        raise HTTPException(status_code=401, detail="Missing API key.")
+    if x_api_key != expected_api_key:
+        raise HTTPException(status_code=403, detail="Invalid API key.")
+    return x_api_key
+
+
+def enforce_rate_limit(request: Request, api_key: str = Depends(verify_api_key)) -> str:
+    limit = get_rate_limit_requests()
+    window_seconds = get_rate_limit_window_seconds()
+    now = time.time()
+    client_host = request.client.host if request.client and request.client.host else "unknown"
+    identity = api_key or client_host
+    recent_requests = RATE_LIMIT_STORAGE.get(identity, [])
+    recent_requests = [timestamp for timestamp in recent_requests if now - timestamp < window_seconds]
+
+    if len(recent_requests) >= limit:
+        RATE_LIMIT_STORAGE[identity] = recent_requests
+        raise HTTPException(status_code=429, detail="Rate limit exceeded. Try again later.")
+
+    recent_requests.append(now)
+    RATE_LIMIT_STORAGE[identity] = recent_requests
+    return api_key
 
 
 def build_audit_payload(output_path: Path) -> dict:
@@ -153,7 +215,7 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.post("/audit", response_model=AuditResponse)
+@app.post("/audit", response_model=AuditResponse, dependencies=[Depends(enforce_rate_limit)])
 def create_audit(request: AuditRequest) -> dict:
     try:
         output_path = run_audit_workflow(request.model_dump())
@@ -169,7 +231,7 @@ def create_audit(request: AuditRequest) -> dict:
     return {**saved_record, **payload}
 
 
-@app.get("/audits", response_model=list[AuditHistoryItem])
+@app.get("/audits", response_model=list[AuditHistoryItem], dependencies=[Depends(enforce_rate_limit)])
 def get_audit_history(
     search: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=20, ge=1, le=100),
@@ -178,7 +240,7 @@ def get_audit_history(
     return list_audits(DATABASE_PATH, search=search, limit=limit, offset=offset)
 
 
-@app.get("/audits/{audit_id}", response_model=AuditDetailResponse)
+@app.get("/audits/{audit_id}", response_model=AuditDetailResponse, dependencies=[Depends(enforce_rate_limit)])
 def get_audit_detail(audit_id: int) -> dict:
     payload = get_audit(DATABASE_PATH, audit_id)
     if payload is None:
@@ -186,16 +248,16 @@ def get_audit_detail(audit_id: int) -> dict:
     return payload
 
 
-@app.get("/audits/{audit_id}/markdown")
+@app.get("/audits/{audit_id}/markdown", dependencies=[Depends(enforce_rate_limit)])
 def download_audit_markdown(audit_id: int) -> FileResponse:
     return build_artifact_download_response(audit_id, "markdown_file", "text/markdown; charset=utf-8")
 
 
-@app.get("/audits/{audit_id}/json")
+@app.get("/audits/{audit_id}/json", dependencies=[Depends(enforce_rate_limit)])
 def download_audit_json(audit_id: int) -> FileResponse:
     return build_artifact_download_response(audit_id, "json_file", "application/json")
 
 
-@app.get("/audits/{audit_id}/pdf")
+@app.get("/audits/{audit_id}/pdf", dependencies=[Depends(enforce_rate_limit)])
 def download_audit_pdf(audit_id: int) -> FileResponse:
     return build_artifact_download_response(audit_id, "pdf_file", "application/pdf")

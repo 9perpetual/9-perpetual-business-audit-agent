@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 import warnings
@@ -21,13 +22,36 @@ class BusinessAuditApiTests(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         self.original_output_dir = agent.OUTPUT_DIR
+        self.original_api_key = os.environ.get("BUSINESS_AUDIT_API_KEY")
+        self.original_rate_limit_requests = os.environ.get("BUSINESS_AUDIT_RATE_LIMIT_REQUESTS")
+        self.original_rate_limit_window = os.environ.get("BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS")
+        os.environ["BUSINESS_AUDIT_API_KEY"] = "test-api-key"
+        os.environ["BUSINESS_AUDIT_RATE_LIMIT_REQUESTS"] = "50"
+        os.environ["BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS"] = "60"
         agent.OUTPUT_DIR = Path(self.tempdir.name) / "output"
         self.client = TestClient(api.app)
         self.db_path = Path(self.tempdir.name) / "audit_history.db"
+        api.RATE_LIMIT_STORAGE.clear()
 
     def tearDown(self):
         agent.OUTPUT_DIR = self.original_output_dir
+        if self.original_api_key is None:
+            os.environ.pop("BUSINESS_AUDIT_API_KEY", None)
+        else:
+            os.environ["BUSINESS_AUDIT_API_KEY"] = self.original_api_key
+        if self.original_rate_limit_requests is None:
+            os.environ.pop("BUSINESS_AUDIT_RATE_LIMIT_REQUESTS", None)
+        else:
+            os.environ["BUSINESS_AUDIT_RATE_LIMIT_REQUESTS"] = self.original_rate_limit_requests
+        if self.original_rate_limit_window is None:
+            os.environ.pop("BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS", None)
+        else:
+            os.environ["BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS"] = self.original_rate_limit_window
+        api.RATE_LIMIT_STORAGE.clear()
         self.tempdir.cleanup()
+
+    def _auth_headers(self, api_key: str = "test-api-key") -> dict:
+        return {"X-API-Key": api_key}
 
     def _sample_business_info(self) -> dict:
         return {
@@ -67,7 +91,7 @@ class BusinessAuditApiTests(unittest.TestCase):
                     "business_audit_agent.call_llm",
                     return_value="# Executive Summary\n\nStrong local positioning.",
                 ):
-                    response = self.client.post("/audit", json=business_info)
+                    response = self.client.post("/audit", json=business_info, headers=self._auth_headers())
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
@@ -98,6 +122,7 @@ class BusinessAuditApiTests(unittest.TestCase):
                         "industry": "Plumbing",
                         "location": "Dallas, Texas",
                     },
+                    headers=self._auth_headers(),
                 )
 
         self.assertEqual(response.status_code, 422)
@@ -109,7 +134,7 @@ class BusinessAuditApiTests(unittest.TestCase):
                 "api.run_audit_workflow",
                 side_effect=agent.AuditGenerationError("Failed to generate audit report because the AI API request failed."),
             ):
-                response = self.client.post("/audit", json=self._sample_business_info())
+                response = self.client.post("/audit", json=self._sample_business_info(), headers=self._auth_headers())
 
         self.assertEqual(response.status_code, 502)
         self.assertIn("Failed to generate audit report", response.json()["detail"])
@@ -123,10 +148,14 @@ class BusinessAuditApiTests(unittest.TestCase):
                         "business_audit_agent.call_llm",
                         return_value="# Executive Summary\n\nStrong local positioning.",
                     ):
-                        create_response = self.client.post("/audit", json=business_info)
+                        create_response = self.client.post("/audit", json=business_info, headers=self._auth_headers())
                         self.assertEqual(create_response.status_code, 200)
 
-            history_response = self.client.get("/audits", params={"search": "Bright", "limit": 1, "offset": 1})
+            history_response = self.client.get(
+                "/audits",
+                params={"search": "Bright", "limit": 1, "offset": 1},
+                headers=self._auth_headers(),
+            )
 
         self.assertEqual(history_response.status_code, 200)
         history_payload = history_response.json()
@@ -142,11 +171,11 @@ class BusinessAuditApiTests(unittest.TestCase):
                     "business_audit_agent.call_llm",
                     return_value="# Executive Summary\n\nStrong local positioning.",
                 ):
-                    create_response = self.client.post("/audit", json=business_info)
+                    create_response = self.client.post("/audit", json=business_info, headers=self._auth_headers())
 
             self.assertEqual(create_response.status_code, 200)
             audit_id = create_response.json()["audit_id"]
-            detail_response = self.client.get(f"/audits/{audit_id}")
+            detail_response = self.client.get(f"/audits/{audit_id}", headers=self._auth_headers())
 
         self.assertEqual(detail_response.status_code, 200)
         detail_payload = detail_response.json()
@@ -164,11 +193,11 @@ class BusinessAuditApiTests(unittest.TestCase):
                     "business_audit_agent.call_llm",
                     return_value="# Executive Summary\n\nStrong local positioning.",
                 ):
-                    create_response = self.client.post("/audit", json=business_info)
+                    create_response = self.client.post("/audit", json=business_info, headers=self._auth_headers())
 
             self.assertEqual(create_response.status_code, 200)
             audit_id = create_response.json()["audit_id"]
-            download_response = self.client.get(f"/audits/{audit_id}/markdown")
+            download_response = self.client.get(f"/audits/{audit_id}/markdown", headers=self._auth_headers())
 
         self.assertEqual(download_response.status_code, 200)
         self.assertIn("attachment;", download_response.headers["content-disposition"])
@@ -184,11 +213,11 @@ class BusinessAuditApiTests(unittest.TestCase):
                     "business_audit_agent.call_llm",
                     return_value="# Executive Summary\n\nStrong local positioning.",
                 ):
-                    create_response = self.client.post("/audit", json=business_info)
+                    create_response = self.client.post("/audit", json=business_info, headers=self._auth_headers())
 
             self.assertEqual(create_response.status_code, 200)
             audit_id = create_response.json()["audit_id"]
-            download_response = self.client.get(f"/audits/{audit_id}/json")
+            download_response = self.client.get(f"/audits/{audit_id}/json", headers=self._auth_headers())
 
         self.assertEqual(download_response.status_code, 200)
         self.assertIn("application/json", download_response.headers["content-type"])
@@ -203,11 +232,11 @@ class BusinessAuditApiTests(unittest.TestCase):
                     "business_audit_agent.call_llm",
                     return_value="# Executive Summary\n\nStrong local positioning.",
                 ):
-                    create_response = self.client.post("/audit", json=business_info)
+                    create_response = self.client.post("/audit", json=business_info, headers=self._auth_headers())
 
             self.assertEqual(create_response.status_code, 200)
             audit_id = create_response.json()["audit_id"]
-            download_response = self.client.get(f"/audits/{audit_id}/pdf")
+            download_response = self.client.get(f"/audits/{audit_id}/pdf", headers=self._auth_headers())
 
         self.assertEqual(download_response.status_code, 200)
         self.assertIn("application/pdf", download_response.headers["content-type"])
@@ -238,7 +267,7 @@ class BusinessAuditApiTests(unittest.TestCase):
 
         with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
             saved_record = api.save_audit_record(self.db_path, payload)
-            download_response = self.client.get(f"/audits/{saved_record['audit_id']}/markdown")
+            download_response = self.client.get(f"/audits/{saved_record['audit_id']}/markdown", headers=self._auth_headers())
 
         self.assertEqual(download_response.status_code, 404)
         self.assertEqual(download_response.json(), {"detail": "Requested artifact file was not found on disk."})
@@ -256,10 +285,44 @@ class BusinessAuditApiTests(unittest.TestCase):
 
     def test_get_audit_returns_404_for_unknown_id(self):
         with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
-            response = self.client.get("/audits/9999")
+            response = self.client.get("/audits/9999", headers=self._auth_headers())
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json(), {"detail": "Audit not found."})
+
+    def test_protected_endpoint_rejects_missing_api_key(self):
+        response = self.client.get("/audits")
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"detail": "Missing API key."})
+
+    def test_protected_endpoint_rejects_invalid_api_key(self):
+        response = self.client.get("/audits", headers=self._auth_headers("wrong-key"))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json(), {"detail": "Invalid API key."})
+
+    def test_protected_endpoint_allows_valid_api_key(self):
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            response = self.client.get("/audits", headers=self._auth_headers())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    def test_rate_limit_returns_429_when_exceeded(self):
+        os.environ["BUSINESS_AUDIT_RATE_LIMIT_REQUESTS"] = "2"
+        os.environ["BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS"] = "60"
+        api.RATE_LIMIT_STORAGE.clear()
+
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            first_response = self.client.get("/audits", headers=self._auth_headers())
+            second_response = self.client.get("/audits", headers=self._auth_headers())
+            third_response = self.client.get("/audits", headers=self._auth_headers())
+
+        self.assertEqual(first_response.status_code, 200)
+        self.assertEqual(second_response.status_code, 200)
+        self.assertEqual(third_response.status_code, 429)
+        self.assertEqual(third_response.json(), {"detail": "Rate limit exceeded. Try again later."})
 
 
 if __name__ == "__main__":
