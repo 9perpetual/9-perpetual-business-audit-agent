@@ -50,6 +50,65 @@ class BusinessAuditAgentTests(unittest.TestCase):
         self.assertIn("Audit score snapshot", user_prompt)
         self.assertIn("overall_score", user_prompt)
 
+    def test_validate_business_info_rejects_localhost_urls(self):
+        with self.assertRaises(agent.InputValidationError) as context:
+            agent.validate_business_info(
+                {
+                    "business_name": "Test Business",
+                    "website_url": "http://127.0.0.1:8000",
+                    "industry": "Plumbing",
+                    "location": "Dallas, Texas",
+                }
+            )
+
+        self.assertIn("public website URL", str(context.exception))
+
+    def test_validate_business_info_rejects_hostname_resolving_to_private_ip(self):
+        fake_dns_result = [
+            (2, 1, 6, "", ("10.0.0.8", 443)),
+        ]
+
+        with patch("business_audit_agent.socket.getaddrinfo", return_value=fake_dns_result):
+            with self.assertRaises(agent.InputValidationError) as context:
+                agent.validate_business_info(
+                    {
+                        "business_name": "Test Business",
+                        "website_url": "https://public-looking-example.com",
+                        "industry": "Plumbing",
+                        "location": "Dallas, Texas",
+                    }
+                )
+
+        self.assertIn("public website URL", str(context.exception))
+
+    def test_fetch_page_html_rejects_non_html_content(self):
+        response = Mock()
+        response.status_code = 200
+        response.headers = {"Content-Type": "application/pdf"}
+        response.raise_for_status = Mock()
+        response.text = "%PDF-sample"
+
+        with patch("business_audit_agent.requests.get", return_value=response):
+            with self.assertRaises(agent.WebsiteScrapeError) as context:
+                agent.fetch_page_html("https://example.com/brochure.pdf")
+
+        self.assertIn("HTML content", str(context.exception))
+
+    def test_fetch_page_html_rejects_redirect_to_localhost(self):
+        redirect_response = Mock()
+        redirect_response.status_code = 302
+        redirect_response.headers = {"Location": "http://127.0.0.1:8000/admin"}
+        redirect_response.raise_for_status = Mock()
+        redirect_response.text = ""
+        redirect_response.url = "https://example.com"
+
+        with patch("business_audit_agent.requests.get", return_value=redirect_response) as mock_get:
+            with self.assertRaises(agent.InputValidationError) as context:
+                agent.fetch_page_html("https://example.com")
+
+        self.assertIn("public website URL", str(context.exception))
+        mock_get.assert_called_once()
+
     def test_extract_internal_links_returns_unique_same_domain_links(self):
         html = """
         <html>
@@ -154,7 +213,7 @@ class BusinessAuditAgentTests(unittest.TestCase):
         </html>
         """
 
-        def fake_get(url, headers=None, timeout=20):
+        def fake_get(url, headers=None, timeout=20, allow_redirects=False):
             if url == "https://example.com":
                 return home_response
             if url == "https://example.com/services":
@@ -198,7 +257,7 @@ class BusinessAuditAgentTests(unittest.TestCase):
         </html>
         """
 
-        def fake_get(url, headers=None, timeout=20):
+        def fake_get(url, headers=None, timeout=20, allow_redirects=False):
             if url == "https://example.com":
                 return home_response
             if url == "https://example.com/services":
@@ -238,6 +297,45 @@ class BusinessAuditAgentTests(unittest.TestCase):
 
             self.assertTrue(pdf_path.exists())
             self.assertEqual(pdf_path.read_bytes()[:4], b"%PDF")
+
+    def test_build_score_chart_entries_scales_values_for_pdf_chart(self):
+        scores = {
+            "seo": 80,
+            "ux": 60,
+            "conversion": 40,
+            "automation": 20,
+            "overall_score": 50,
+        }
+
+        chart_entries = agent.build_score_chart_entries(scores, max_bar_width=200)
+
+        self.assertEqual([entry["label"] for entry in chart_entries], ["SEO", "UX", "Conversion", "Automation", "Overall"])
+        self.assertEqual([entry["value"] for entry in chart_entries], [80, 60, 40, 20, 50])
+        self.assertEqual([entry["bar_width"] for entry in chart_entries], [160.0, 120.0, 80.0, 40.0, 100.0])
+
+    def test_export_audit_pdf_creates_larger_client_style_pdf_with_chart(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_path = Path(tmpdir) / "styled_audit.pdf"
+            business_info = {
+                "business_name": "Bright Smile Dental",
+                "website_url": "https://example.com",
+                "industry": "Dental Clinic",
+                "location": "Austin, Texas",
+            }
+            scores = {
+                "seo": 82,
+                "ux": 77,
+                "conversion": 68,
+                "automation": 74,
+                "overall_score": 75,
+            }
+            report_markdown = "# Executive Summary\n\nThis is a polished sample audit.\n\n## SEO Issues\n\n- Missing local landing pages"
+
+            agent.export_audit_pdf(pdf_path, business_info, scores, report_markdown)
+
+            self.assertTrue(pdf_path.exists())
+            self.assertEqual(pdf_path.read_bytes()[:4], b"%PDF")
+            self.assertGreater(pdf_path.stat().st_size, 2000)
 
     def test_generate_portfolio_demo_assets_creates_pdf_json_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 import warnings
@@ -14,8 +13,8 @@ warnings.simplefilter("ignore", ResourceWarning)
 
 from fastapi.testclient import TestClient
 
-import business_audit_agent as agent
 import api
+import business_audit_agent as agent
 
 
 class BusinessAuditApiTests(unittest.TestCase):
@@ -24,10 +23,33 @@ class BusinessAuditApiTests(unittest.TestCase):
         self.original_output_dir = agent.OUTPUT_DIR
         agent.OUTPUT_DIR = Path(self.tempdir.name) / "output"
         self.client = TestClient(api.app)
+        self.db_path = Path(self.tempdir.name) / "audit_history.db"
 
     def tearDown(self):
         agent.OUTPUT_DIR = self.original_output_dir
         self.tempdir.cleanup()
+
+    def _sample_business_info(self) -> dict:
+        return {
+            "business_name": "Bright Smile Dental",
+            "website_url": "example.com",
+            "industry": "Dental Clinic",
+            "location": "Austin, Texas",
+        }
+
+    def _sample_website_data(self) -> dict:
+        return {
+            "website_text": "Book online for family dentistry in Austin.",
+            "seo_signals": {
+                "homepage_title": "Bright Smile Dental | Austin Family Dentist",
+                "homepage_meta_description": "Book appointments with a family dentist in Austin.",
+                "homepage_h1": "Bright Smile Dental",
+                "sample_h2_headings": ["Services", "Book Online"],
+                "pages_scanned": 2,
+                "images_without_alt": 0,
+                "total_images": 2,
+            },
+        }
 
     def test_health_endpoint_returns_ok_status(self):
         response = self.client.get("/health")
@@ -35,30 +57,12 @@ class BusinessAuditApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
 
-    def test_create_audit_returns_artifact_paths_and_scores(self):
-        business_info = {
-            "business_name": "Bright Smile Dental",
-            "website_url": "example.com",
-            "industry": "Dental Clinic",
-            "location": "Austin, Texas",
-        }
+    def test_create_audit_returns_artifact_files_and_scores(self):
+        business_info = self._sample_business_info()
+        website_data = self._sample_website_data()
 
-        with patch.object(api, "DATABASE_PATH", Path(self.tempdir.name) / "audit_history.db", create=True):
-            with patch(
-                "business_audit_agent.scrape_website_data",
-                return_value={
-                    "website_text": "Book online for family dentistry in Austin.",
-                    "seo_signals": {
-                        "homepage_title": "Bright Smile Dental | Austin Family Dentist",
-                        "homepage_meta_description": "Book appointments with a family dentist in Austin.",
-                        "homepage_h1": "Bright Smile Dental",
-                        "sample_h2_headings": ["Services", "Book Online"],
-                        "pages_scanned": 2,
-                        "images_without_alt": 0,
-                        "total_images": 2,
-                    },
-                },
-            ):
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            with patch("business_audit_agent.scrape_website_data", return_value=website_data):
                 with patch(
                     "business_audit_agent.call_llm",
                     return_value="# Executive Summary\n\nStrong local positioning.",
@@ -69,28 +73,19 @@ class BusinessAuditApiTests(unittest.TestCase):
         payload = response.json()
         self.assertEqual(payload["business_name"], "Bright Smile Dental")
         self.assertIn("audit_id", payload)
+        self.assertIn("created_at", payload)
         self.assertEqual(
             payload["scores"],
-            agent.calculate_audit_scores(
-                "Book online for family dentistry in Austin.",
-                {
-                    "homepage_title": "Bright Smile Dental | Austin Family Dentist",
-                    "homepage_meta_description": "Book appointments with a family dentist in Austin.",
-                    "homepage_h1": "Bright Smile Dental",
-                    "sample_h2_headings": ["Services", "Book Online"],
-                    "pages_scanned": 2,
-                    "images_without_alt": 0,
-                    "total_images": 2,
-                },
-            ),
+            agent.calculate_audit_scores(website_data["website_text"], website_data["seo_signals"]),
         )
-        self.assertTrue(payload["artifacts"]["markdown_path"].endswith(".md"))
-        self.assertTrue(payload["artifacts"]["json_path"].endswith(".json"))
-        self.assertTrue(payload["artifacts"]["pdf_path"].endswith(".pdf"))
+        self.assertTrue(payload["artifacts"]["markdown_file"].endswith(".md"))
+        self.assertTrue(payload["artifacts"]["json_file"].endswith(".json"))
+        self.assertTrue(payload["artifacts"]["pdf_file"].endswith(".pdf"))
+        self.assertFalse(payload["artifacts"]["markdown_file"].startswith("/"))
         self.assertIn("# Business Audit Report: Bright Smile Dental", payload["report_markdown"])
 
-    def test_create_audit_returns_400_for_business_audit_error(self):
-        with patch.object(api, "DATABASE_PATH", Path(self.tempdir.name) / "audit_history.db", create=True):
+    def test_create_audit_returns_422_for_input_validation_error(self):
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
             with patch(
                 "api.run_audit_workflow",
                 side_effect=agent.InputValidationError("Website URL is required."),
@@ -99,39 +94,50 @@ class BusinessAuditApiTests(unittest.TestCase):
                     "/audit",
                     json={
                         "business_name": "Test Business",
-                        "website_url": "",
+                        "website_url": "example.com",
                         "industry": "Plumbing",
                         "location": "Dallas, Texas",
                     },
                 )
 
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json(), {"detail": "Website URL is required."})
 
-    def test_list_audits_returns_saved_audit_history(self):
-        business_info = {
-            "business_name": "Bright Smile Dental",
-            "website_url": "example.com",
-            "industry": "Dental Clinic",
-            "location": "Austin, Texas",
-        }
-
-        with patch.object(api, "DATABASE_PATH", Path(self.tempdir.name) / "audit_history.db", create=True):
+    def test_create_audit_returns_502_for_upstream_audit_generation_error(self):
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
             with patch(
-                "business_audit_agent.scrape_website_data",
-                return_value={
-                    "website_text": "Book online for family dentistry in Austin.",
-                    "seo_signals": {
-                        "homepage_title": "Bright Smile Dental | Austin Family Dentist",
-                        "homepage_meta_description": "Book appointments with a family dentist in Austin.",
-                        "homepage_h1": "Bright Smile Dental",
-                        "sample_h2_headings": ["Services", "Book Online"],
-                        "pages_scanned": 2,
-                        "images_without_alt": 0,
-                        "total_images": 2,
-                    },
-                },
+                "api.run_audit_workflow",
+                side_effect=agent.AuditGenerationError("Failed to generate audit report because the AI API request failed."),
             ):
+                response = self.client.post("/audit", json=self._sample_business_info())
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Failed to generate audit report", response.json()["detail"])
+
+    def test_list_audits_supports_search_limit_and_offset(self):
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            for business_name in ["Bright Smile Dental", "Alpha Plumbing", "Bright Smile Kids"]:
+                business_info = self._sample_business_info() | {"business_name": business_name}
+                with patch("business_audit_agent.scrape_website_data", return_value=self._sample_website_data()):
+                    with patch(
+                        "business_audit_agent.call_llm",
+                        return_value="# Executive Summary\n\nStrong local positioning.",
+                    ):
+                        create_response = self.client.post("/audit", json=business_info)
+                        self.assertEqual(create_response.status_code, 200)
+
+            history_response = self.client.get("/audits", params={"search": "Bright", "limit": 1, "offset": 1})
+
+        self.assertEqual(history_response.status_code, 200)
+        history_payload = history_response.json()
+        self.assertEqual(len(history_payload), 1)
+        self.assertIn("Bright", history_payload[0]["business_name"])
+
+    def test_get_audit_detail_returns_saved_audit(self):
+        business_info = self._sample_business_info()
+
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            with patch("business_audit_agent.scrape_website_data", return_value=self._sample_website_data()):
                 with patch(
                     "business_audit_agent.call_llm",
                     return_value="# Executive Summary\n\nStrong local positioning.",
@@ -140,25 +146,116 @@ class BusinessAuditApiTests(unittest.TestCase):
 
             self.assertEqual(create_response.status_code, 200)
             audit_id = create_response.json()["audit_id"]
-            history_response = self.client.get("/audits")
             detail_response = self.client.get(f"/audits/{audit_id}")
-
-        self.assertEqual(history_response.status_code, 200)
-        history_payload = history_response.json()
-        self.assertEqual(len(history_payload), 1)
-        self.assertEqual(history_payload[0]["audit_id"], audit_id)
-        self.assertEqual(history_payload[0]["business_name"], "Bright Smile Dental")
-        self.assertEqual(history_payload[0]["overall_score"], create_response.json()["scores"]["overall_score"])
 
         self.assertEqual(detail_response.status_code, 200)
         detail_payload = detail_response.json()
         self.assertEqual(detail_payload["audit_id"], audit_id)
         self.assertEqual(detail_payload["business_name"], "Bright Smile Dental")
         self.assertIn("artifacts", detail_payload)
-        self.assertTrue(detail_payload["artifacts"]["json_path"].endswith(".json"))
+        self.assertTrue(detail_payload["artifacts"]["json_file"].endswith(".json"))
+
+    def test_download_markdown_artifact_returns_file_contents(self):
+        business_info = self._sample_business_info()
+
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            with patch("business_audit_agent.scrape_website_data", return_value=self._sample_website_data()):
+                with patch(
+                    "business_audit_agent.call_llm",
+                    return_value="# Executive Summary\n\nStrong local positioning.",
+                ):
+                    create_response = self.client.post("/audit", json=business_info)
+
+            self.assertEqual(create_response.status_code, 200)
+            audit_id = create_response.json()["audit_id"]
+            download_response = self.client.get(f"/audits/{audit_id}/markdown")
+
+        self.assertEqual(download_response.status_code, 200)
+        self.assertIn("attachment;", download_response.headers["content-disposition"])
+        self.assertIn(".md", download_response.headers["content-disposition"])
+        self.assertIn("# Business Audit Report: Bright Smile Dental", download_response.text)
+
+    def test_download_json_artifact_returns_saved_json_file(self):
+        business_info = self._sample_business_info()
+
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            with patch("business_audit_agent.scrape_website_data", return_value=self._sample_website_data()):
+                with patch(
+                    "business_audit_agent.call_llm",
+                    return_value="# Executive Summary\n\nStrong local positioning.",
+                ):
+                    create_response = self.client.post("/audit", json=business_info)
+
+            self.assertEqual(create_response.status_code, 200)
+            audit_id = create_response.json()["audit_id"]
+            download_response = self.client.get(f"/audits/{audit_id}/json")
+
+        self.assertEqual(download_response.status_code, 200)
+        self.assertIn("application/json", download_response.headers["content-type"])
+        self.assertEqual(download_response.json()["business_info"]["business_name"], "Bright Smile Dental")
+
+    def test_download_pdf_artifact_returns_pdf_file(self):
+        business_info = self._sample_business_info()
+
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            with patch("business_audit_agent.scrape_website_data", return_value=self._sample_website_data()):
+                with patch(
+                    "business_audit_agent.call_llm",
+                    return_value="# Executive Summary\n\nStrong local positioning.",
+                ):
+                    create_response = self.client.post("/audit", json=business_info)
+
+            self.assertEqual(create_response.status_code, 200)
+            audit_id = create_response.json()["audit_id"]
+            download_response = self.client.get(f"/audits/{audit_id}/pdf")
+
+        self.assertEqual(download_response.status_code, 200)
+        self.assertIn("application/pdf", download_response.headers["content-type"])
+        self.assertTrue(download_response.content.startswith(b"%PDF"))
+
+    def test_download_artifact_returns_404_when_file_is_missing(self):
+        payload = {
+            "business_name": "Bright Smile Dental",
+            "industry": "Dental Clinic",
+            "location": "Austin, Texas",
+            "business_info": self._sample_business_info(),
+            "overall_score": 72,
+            "report_markdown": "# Business Audit Report: Bright Smile Dental",
+            "scores": {
+                "seo": 70,
+                "ux": 74,
+                "conversion": 69,
+                "automation": 75,
+                "overall_score": 72,
+            },
+            "seo_signals": self._sample_website_data()["seo_signals"],
+            "artifacts": {
+                "markdown_file": "output/missing.md",
+                "json_file": "output/missing.json",
+                "pdf_file": "output/missing.pdf",
+            },
+        }
+
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            saved_record = api.save_audit_record(self.db_path, payload)
+            download_response = self.client.get(f"/audits/{saved_record['audit_id']}/markdown")
+
+        self.assertEqual(download_response.status_code, 404)
+        self.assertEqual(download_response.json(), {"detail": "Requested artifact file was not found on disk."})
+
+    def test_build_audit_payload_raises_controlled_error_for_malformed_json_artifact(self):
+        output_path = Path(self.tempdir.name) / "output" / "broken_audit.md"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text("# Broken audit", encoding="utf-8")
+        output_path.with_suffix(".json").write_text('{"unexpected": true}', encoding="utf-8")
+
+        with self.assertRaises(agent.ArtifactExportError) as context:
+            api.build_audit_payload(output_path)
+
+        self.assertIn("reloaded safely", str(context.exception))
 
     def test_get_audit_returns_404_for_unknown_id(self):
-        with patch.object(api, "DATABASE_PATH", Path(self.tempdir.name) / "audit_history.db", create=True):
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
             response = self.client.get("/audits/9999")
 
         self.assertEqual(response.status_code, 404)

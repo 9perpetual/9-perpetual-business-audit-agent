@@ -21,18 +21,34 @@ CREATE TABLE IF NOT EXISTS audits (
 )
 """
 
+INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_audits_business_name ON audits(business_name)",
+    "CREATE INDEX IF NOT EXISTS idx_audits_created_at ON audits(created_at)",
+)
+
+
+def get_connection(db_path: Path) -> sqlite3.Connection:
+    connection = sqlite3.connect(db_path, timeout=30)
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout = 5000")
+    return connection
+
 
 def initialize_database(db_path: Path) -> None:
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(db_path)) as connection:
+    with closing(get_connection(db_path)) as connection:
         connection.execute(SCHEMA)
+        for statement in INDEXES:
+            connection.execute(statement)
         connection.commit()
 
 
-def save_audit_record(db_path: Path, payload: dict) -> int:
+def save_audit_record(db_path: Path, payload: dict) -> dict:
     initialize_database(db_path)
-    with closing(sqlite3.connect(db_path)) as connection:
+    created_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+    with closing(get_connection(db_path)) as connection:
         cursor = connection.execute(
             """
             INSERT INTO audits (
@@ -49,7 +65,7 @@ def save_audit_record(db_path: Path, payload: dict) -> int:
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                created_at,
                 payload["business_name"],
                 payload["business_info"]["industry"],
                 payload["business_info"]["location"],
@@ -62,26 +78,37 @@ def save_audit_record(db_path: Path, payload: dict) -> int:
             ),
         )
         connection.commit()
-        return int(cursor.lastrowid)
+        return {"audit_id": int(cursor.lastrowid), "created_at": created_at}
 
 
-def list_audits(db_path: Path) -> list[dict]:
+def list_audits(db_path: Path, search: str | None = None, limit: int = 20, offset: int = 0) -> list[dict]:
     initialize_database(db_path)
-    with closing(sqlite3.connect(db_path)) as connection:
+    sanitized_limit = max(1, min(limit, 100))
+    sanitized_offset = max(offset, 0)
+
+    query = """
+        SELECT audit_id, created_at, business_name, industry, location, overall_score
+        FROM audits
+    """
+    parameters: list[object] = []
+
+    if search:
+        query += " WHERE business_name LIKE ? OR industry LIKE ? OR location LIKE ?"
+        search_term = f"%{search}%"
+        parameters.extend([search_term, search_term, search_term])
+
+    query += " ORDER BY audit_id DESC LIMIT ? OFFSET ?"
+    parameters.extend([sanitized_limit, sanitized_offset])
+
+    with closing(get_connection(db_path)) as connection:
         connection.row_factory = sqlite3.Row
-        rows = connection.execute(
-            """
-            SELECT audit_id, created_at, business_name, industry, location, overall_score
-            FROM audits
-            ORDER BY audit_id DESC
-            """
-        ).fetchall()
+        rows = connection.execute(query, tuple(parameters)).fetchall()
     return [dict(row) for row in rows]
 
 
 def get_audit(db_path: Path, audit_id: int) -> dict | None:
     initialize_database(db_path)
-    with closing(sqlite3.connect(db_path)) as connection:
+    with closing(get_connection(db_path)) as connection:
         connection.row_factory = sqlite3.Row
         row = connection.execute(
             """

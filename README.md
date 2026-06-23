@@ -14,6 +14,7 @@ The agent:
 - sends the business data, website content, SEO metadata, and score context to an OpenAI-compatible LLM API
 - generates a structured audit report
 - saves Markdown, JSON, and PDF versions of the audit
+- now renders a more client-ready PDF with a styled cover section and score chart
 
 The generated audit includes:
 - Executive Summary
@@ -148,7 +149,7 @@ This opens a simple local web interface where you can:
 - preview the report in the browser
 - download the generated Markdown file
 - download the JSON export for dashboards or later automation
-- download a PDF version for client-style delivery
+- download a PDF version for client-style delivery with a styled score summary
 
 ### Option 3: FastAPI backend
 
@@ -161,6 +162,11 @@ This starts a local API server.
 Useful endpoints:
 - `GET /health`
 - `POST /audit`
+- `GET /audits?search=Bright&limit=10&offset=0`
+- `GET /audits/{audit_id}`
+- `GET /audits/{audit_id}/markdown`
+- `GET /audits/{audit_id}/json`
+- `GET /audits/{audit_id}/pdf`
 
 Interactive docs:
 - `http://127.0.0.1:8000/docs`
@@ -182,12 +188,16 @@ The API returns:
 - generated Markdown report text
 - score snapshot
 - SEO snapshot
-- artifact paths for Markdown, JSON, and PDF outputs
+- artifact file references for Markdown, JSON, and PDF outputs
 - a persistent `audit_id` for lookup later
+- a `created_at` timestamp for audit history
 
 Additional history endpoints:
 - `GET /audits` to list saved audit runs
 - `GET /audits/{audit_id}` to fetch one saved audit
+- `GET /audits/{audit_id}/markdown` to download the saved Markdown artifact
+- `GET /audits/{audit_id}/json` to download the saved JSON artifact
+- `GET /audits/{audit_id}/pdf` to download the saved PDF artifact
 
 Saved audit history is stored in a simple SQLite database at:
 - `data/audit_history.db`
@@ -236,13 +246,19 @@ The project currently handles:
 - missing website URL
 - missing industry
 - missing location
+- localhost/private-network URL rejection for safer scraping
+- DNS-based hostname resolution checks against private-network targets
+- invalid redirects to unsafe targets being blocked before fetch completion
 - broken website requests
+- non-HTML pages being rejected before audit generation
+- oversized pages being rejected before audit generation
 - websites with no readable text
 - failed LLM API requests
 - malformed or empty API responses
 - skipped internal pages that fail while still using any other pages that were successfully scraped
 - missing SEO metadata fields by falling back to empty values instead of crashing
 - missing audit history records by returning a clean API 404 response
+- API status code mapping for validation errors vs upstream AI/scraping failures
 
 ## Running tests
 
@@ -257,12 +273,15 @@ This project demonstrates:
 - Python scripting
 - API integration
 - web scraping
+- stronger URL validation with DNS-aware SSRF reduction
 - SEO metadata extraction
 - lightweight scoring logic for business audits
 - prompt engineering
 - structured report generation
 - Markdown, JSON, and PDF export
+- atomic artifact writing for more reliable outputs
 - FastAPI backend development
+- typed API responses with pagination/search for audit history
 - SQLite audit history persistence
 - error handling
 - basic automated testing
@@ -273,6 +292,7 @@ This project demonstrates:
 
 - currently follows only a small number of internal links, not the full website
 - SEO checks are still lightweight and do not yet include full technical SEO auditing
+- URL safety checks reduce many obvious SSRF cases, but DNS can still change between validation and request time and this project does not implement a full production-grade outbound allow/deny policy
 - depends on website text quality and accessibility
 - audit quality depends on the chosen language model
 - currently includes CLI, Streamlit, a basic FastAPI layer, and SQLite history, but not full production auth, queueing, async job handling, or multi-user isolation
@@ -282,9 +302,9 @@ This project demonstrates:
 Planned or possible upgrades:
 - replace heuristic scoring with model-assisted or rubric-based scoring
 - improve PDF styling with branding, tables, and charts
-- add authentication, background jobs, and persistent storage beyond SQLite to the FastAPI layer
+- add authentication, rate limiting, background jobs, and persistent storage beyond SQLite to the FastAPI layer
 - build a richer frontend on top of the API
-- add filtering/search over audit history
+- add a production-grade outbound allow/deny policy and stronger transport controls for SSRF hardening
 - support reusable prompt templates by industry
 - generate outreach email drafts from the audit
 - add richer SEO checks and local SEO heuristics
