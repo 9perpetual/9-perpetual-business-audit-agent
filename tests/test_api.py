@@ -25,9 +25,11 @@ class BusinessAuditApiTests(unittest.TestCase):
         self.original_api_key = os.environ.get("BUSINESS_AUDIT_API_KEY")
         self.original_rate_limit_requests = os.environ.get("BUSINESS_AUDIT_RATE_LIMIT_REQUESTS")
         self.original_rate_limit_window = os.environ.get("BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS")
+        self.original_proposal_output_dir = os.environ.get("BUSINESS_AUDIT_PROPOSAL_OUTPUT_DIR")
         os.environ["BUSINESS_AUDIT_API_KEY"] = "test-api-key"
         os.environ["BUSINESS_AUDIT_RATE_LIMIT_REQUESTS"] = "50"
         os.environ["BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS"] = "60"
+        os.environ["BUSINESS_AUDIT_PROPOSAL_OUTPUT_DIR"] = str(Path(self.tempdir.name) / "proposal-output")
         agent.OUTPUT_DIR = Path(self.tempdir.name) / "output"
         self.client = TestClient(api.app)
         self.db_path = Path(self.tempdir.name) / "audit_history.db"
@@ -47,6 +49,10 @@ class BusinessAuditApiTests(unittest.TestCase):
             os.environ.pop("BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS", None)
         else:
             os.environ["BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS"] = self.original_rate_limit_window
+        if self.original_proposal_output_dir is None:
+            os.environ.pop("BUSINESS_AUDIT_PROPOSAL_OUTPUT_DIR", None)
+        else:
+            os.environ["BUSINESS_AUDIT_PROPOSAL_OUTPUT_DIR"] = self.original_proposal_output_dir
         api.RATE_LIMIT_STORAGE.clear()
         self.tempdir.cleanup()
 
@@ -74,6 +80,44 @@ class BusinessAuditApiTests(unittest.TestCase):
                 "total_images": 2,
             },
         }
+
+    def _sample_service_offerings(self) -> list[dict]:
+        return [
+            {
+                "name": "Conversion Funnel Optimization",
+                "description": "Improve calls-to-action, landing-page flow, and lead capture so more website visitors become booked consultations.",
+                "outcomes": ["Increase consultation requests", "Reduce drop-off before booking"],
+                "deliverables": ["CTA and messaging recommendations", "Lead form optimization plan"],
+                "timeline_weeks": 3,
+                "recommended": True,
+            },
+            {
+                "name": "Automation Follow-up System",
+                "description": "Implement basic AI-assisted follow-up flows for inquiries and missed calls.",
+                "outcomes": ["Speed up lead response time"],
+                "deliverables": ["Follow-up workflow design"],
+                "timeline_weeks": 4,
+                "recommended": True,
+            },
+        ]
+
+    def _sample_pricing_options(self) -> list[dict]:
+        return [
+            {
+                "name": "Starter Engagement",
+                "price": 2500,
+                "billing_type": "one_time",
+                "includes": ["Audit-to-proposal strategy session"],
+                "recommended": False,
+            },
+            {
+                "name": "Growth Engagement",
+                "price": 1800,
+                "billing_type": "monthly",
+                "includes": ["Conversion optimization", "Automation setup"],
+                "recommended": True,
+            },
+        ]
 
     def test_health_endpoint_returns_ok_status(self):
         response = self.client.get("/health")
@@ -323,6 +367,75 @@ class BusinessAuditApiTests(unittest.TestCase):
         self.assertEqual(second_response.status_code, 200)
         self.assertEqual(third_response.status_code, 429)
         self.assertEqual(third_response.json(), {"detail": "Rate limit exceeded. Try again later."})
+
+    def test_create_audit_with_proposal_returns_integrated_proposal_output(self):
+        request_payload = self._sample_business_info() | {
+            "service_offerings": self._sample_service_offerings(),
+            "pricing_options": self._sample_pricing_options(),
+        }
+
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            with patch("business_audit_agent.scrape_website_data", return_value=self._sample_website_data()):
+                with patch(
+                    "business_audit_agent.call_llm",
+                    return_value="# Executive Summary\n\nStrong local positioning.\n\n## Lead Capture Problems\n\nBooking friction is reducing lead conversion.\n\n## AI Automation Opportunities\n\nAutomated follow-up could recover more inquiries.",
+                ):
+                    response = self.client.post("/audit/proposal", json=request_payload, headers=self._auth_headers())
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("proposal", payload)
+        self.assertIn("proposal_markdown", payload)
+        self.assertIn("proposal_artifacts", payload)
+        self.assertEqual(payload["business_name"], "Bright Smile Dental")
+        self.assertIn("executive_summary", payload["proposal"])
+        self.assertIn("## Executive Summary", payload["proposal_markdown"])
+        self.assertTrue(Path(payload["proposal_artifacts"]["markdown_path"]).exists())
+        self.assertTrue(Path(payload["proposal_artifacts"]["pdf_path"]).exists())
+        self.assertTrue(Path(payload["proposal_artifacts"]["json_path"]).exists())
+
+    def test_create_proposal_for_existing_audit_returns_proposal(self):
+        business_info = self._sample_business_info()
+        proposal_request = {
+            "service_offerings": self._sample_service_offerings(),
+            "pricing_options": self._sample_pricing_options(),
+        }
+
+        with patch.object(api, "DATABASE_PATH", self.db_path, create=True):
+            with patch("business_audit_agent.scrape_website_data", return_value=self._sample_website_data()):
+                with patch(
+                    "business_audit_agent.call_llm",
+                    return_value="# Executive Summary\n\nStrong local positioning.\n\n## Lead Capture Problems\n\nBooking friction is reducing lead conversion.",
+                ):
+                    create_response = self.client.post("/audit", json=business_info, headers=self._auth_headers())
+
+            self.assertEqual(create_response.status_code, 200)
+            audit_id = create_response.json()["audit_id"]
+            proposal_response = self.client.post(
+                f"/audits/{audit_id}/proposal",
+                json=proposal_request,
+                headers=self._auth_headers(),
+            )
+
+        self.assertEqual(proposal_response.status_code, 200)
+        payload = proposal_response.json()
+        self.assertEqual(payload["audit_id"], audit_id)
+        self.assertEqual(payload["business_name"], "Bright Smile Dental")
+        self.assertIn("proposal", payload)
+        self.assertTrue(Path(payload["proposal_artifacts"]["markdown_path"]).exists())
+
+    def test_create_proposal_for_existing_audit_returns_404_for_unknown_id(self):
+        response = self.client.post(
+            "/audits/9999/proposal",
+            json={
+                "service_offerings": self._sample_service_offerings(),
+                "pricing_options": self._sample_pricing_options(),
+            },
+            headers=self._auth_headers(),
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"detail": "Audit not found."})
 
 
 if __name__ == "__main__":

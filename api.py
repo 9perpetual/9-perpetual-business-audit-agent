@@ -17,6 +17,7 @@ from business_audit_agent import (
     WebsiteScrapeError,
     run_audit_workflow,
 )
+from proposal_integration import generate_proposal_from_audit_payload
 
 
 DATABASE_PATH = Path("data/audit_history.db")
@@ -26,7 +27,7 @@ DEFAULT_RATE_LIMIT_REQUESTS = 60
 DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60
 API_KEY_HEADER_NAME = "X-API-Key"
 RATE_LIMIT_STORAGE: dict[str, list[float]] = {}
-app = FastAPI(title="9 Perpetual Business Audit Agent API", version="0.4.0")
+app = FastAPI(title="9 Perpetual Business Audit Agent API", version="0.5.0")
 
 
 class AuditRequest(BaseModel):
@@ -34,6 +35,33 @@ class AuditRequest(BaseModel):
     website_url: str = Field(min_length=1, max_length=300)
     industry: str = Field(min_length=1, max_length=120)
     location: str = Field(min_length=1, max_length=120)
+
+
+class ProposalServiceOfferingInput(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str = Field(min_length=10, max_length=500)
+    outcomes: list[str] = Field(default_factory=list)
+    deliverables: list[str] = Field(default_factory=list)
+    timeline_weeks: int | None = Field(default=None, ge=1, le=52)
+    recommended: bool = False
+
+
+class ProposalPricingOptionInput(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    price: float = Field(gt=0)
+    billing_type: str = Field(pattern="^(one_time|monthly)$")
+    includes: list[str] = Field(default_factory=list)
+    recommended: bool = False
+
+
+class AuditProposalRequest(AuditRequest):
+    service_offerings: list[ProposalServiceOfferingInput] = Field(min_length=1)
+    pricing_options: list[ProposalPricingOptionInput] = Field(min_length=1)
+
+
+class ProposalFromAuditRequest(BaseModel):
+    service_offerings: list[ProposalServiceOfferingInput] = Field(min_length=1)
+    pricing_options: list[ProposalPricingOptionInput] = Field(min_length=1)
 
 
 class ScoreSnapshot(BaseModel):
@@ -60,6 +88,12 @@ class AuditArtifacts(BaseModel):
     pdf_file: str
 
 
+class ProposalArtifactsResponse(BaseModel):
+    markdown_path: str
+    pdf_path: str
+    json_path: str
+
+
 class AuditResponse(BaseModel):
     audit_id: int
     created_at: str
@@ -68,6 +102,20 @@ class AuditResponse(BaseModel):
     scores: ScoreSnapshot
     seo_signals: SeoSignalsSnapshot
     artifacts: AuditArtifacts
+
+
+class AuditWithProposalResponse(AuditResponse):
+    proposal: dict
+    proposal_markdown: str
+    proposal_artifacts: ProposalArtifactsResponse
+
+
+class ProposalForAuditResponse(BaseModel):
+    audit_id: int
+    business_name: str
+    proposal: dict
+    proposal_markdown: str
+    proposal_artifacts: ProposalArtifactsResponse
 
 
 class AuditHistoryItem(BaseModel):
@@ -210,6 +258,13 @@ def build_artifact_download_response(audit_id: int, artifact_key: str, media_typ
     return FileResponse(path=artifact_path, media_type=media_type, filename=artifact_path.name)
 
 
+def run_and_save_audit(request_payload: dict) -> tuple[dict, dict]:
+    output_path = run_audit_workflow(request_payload)
+    audit_payload = build_audit_payload(output_path)
+    saved_record = save_audit_record(DATABASE_PATH, audit_payload)
+    return saved_record, audit_payload
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -218,9 +273,7 @@ def health() -> dict:
 @app.post("/audit", response_model=AuditResponse, dependencies=[Depends(enforce_rate_limit)])
 def create_audit(request: AuditRequest) -> dict:
     try:
-        output_path = run_audit_workflow(request.model_dump())
-        payload = build_audit_payload(output_path)
-        saved_record = save_audit_record(DATABASE_PATH, payload)
+        saved_record, payload = run_and_save_audit(request.model_dump())
     except InputValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (WebsiteScrapeError, AuditGenerationError) as exc:
@@ -229,6 +282,58 @@ def create_audit(request: AuditRequest) -> dict:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     return {**saved_record, **payload}
+
+
+@app.post("/audit/proposal", response_model=AuditWithProposalResponse, dependencies=[Depends(enforce_rate_limit)])
+def create_audit_with_proposal(request: AuditProposalRequest) -> dict:
+    try:
+        audit_request_payload = request.model_dump(exclude={"service_offerings", "pricing_options"})
+        saved_record, audit_payload = run_and_save_audit(audit_request_payload)
+        proposal_payload = generate_proposal_from_audit_payload(
+            audit_payload,
+            service_offerings=request.model_dump()["service_offerings"],
+            pricing_options=request.model_dump()["pricing_options"],
+        )
+    except InputValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (WebsiteScrapeError, AuditGenerationError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except (ConfigurationError, ArtifactExportError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return {
+        **saved_record,
+        **audit_payload,
+        "proposal": proposal_payload["proposal"],
+        "proposal_markdown": proposal_payload["markdown"],
+        "proposal_artifacts": proposal_payload["artifacts"],
+    }
+
+
+@app.post("/audits/{audit_id}/proposal", response_model=ProposalForAuditResponse, dependencies=[Depends(enforce_rate_limit)])
+def create_proposal_for_existing_audit(audit_id: int, request: ProposalFromAuditRequest) -> dict:
+    audit_payload = get_audit(DATABASE_PATH, audit_id)
+    if audit_payload is None:
+        raise HTTPException(status_code=404, detail="Audit not found.")
+
+    try:
+        proposal_payload = generate_proposal_from_audit_payload(
+            audit_payload,
+            service_offerings=request.model_dump()["service_offerings"],
+            pricing_options=request.model_dump()["pricing_options"],
+        )
+    except InputValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (ConfigurationError, ArtifactExportError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return {
+        "audit_id": audit_id,
+        "business_name": audit_payload["business_name"],
+        "proposal": proposal_payload["proposal"],
+        "proposal_markdown": proposal_payload["markdown"],
+        "proposal_artifacts": proposal_payload["artifacts"],
+    }
 
 
 @app.get("/audits", response_model=list[AuditHistoryItem], dependencies=[Depends(enforce_rate_limit)])

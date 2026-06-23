@@ -117,6 +117,7 @@ OPENAI_BASE_URL=https://api.openai.com/v1
 BUSINESS_AUDIT_API_KEY=choose_a_long_random_api_key_here
 BUSINESS_AUDIT_RATE_LIMIT_REQUESTS=60
 BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS=60
+BUSINESS_AUDIT_PROPOSAL_OUTPUT_DIR=output/proposals
 ```
 
 If you are using another OpenAI-compatible provider, update `OPENAI_MODEL` and `OPENAI_BASE_URL` accordingly.
@@ -125,6 +126,7 @@ For the FastAPI backend:
 - `BUSINESS_AUDIT_API_KEY` protects the audit/history/download endpoints.
 - `BUSINESS_AUDIT_RATE_LIMIT_REQUESTS` sets how many protected requests are allowed during the time window.
 - `BUSINESS_AUDIT_RATE_LIMIT_WINDOW_SECONDS` sets the size of that rate-limit window.
+- `BUSINESS_AUDIT_PROPOSAL_OUTPUT_DIR` controls where integrated proposal Markdown, JSON, and PDF files are saved.
 
 ## How to run the project
 
@@ -170,6 +172,8 @@ This starts a local API server.
 Useful endpoints:
 - `GET /health`
 - `POST /audit` (protected)
+- `POST /audit/proposal` (protected, runs the audit and immediately generates a proposal)
+- `POST /audits/{audit_id}/proposal` (protected, generates a proposal from a saved audit)
 - `GET /audits?search=Bright&limit=10&offset=0` (protected)
 - `GET /audits/{audit_id}` (protected)
 - `GET /audits/{audit_id}/markdown` (protected)
@@ -200,6 +204,39 @@ curl "http://127.0.0.1:8000/audits?search=Dental&limit=5" \
   -H "X-API-Key: $BUSINESS_AUDIT_API_KEY"
 ```
 
+Example audit + proposal request:
+
+```bash
+curl -X POST http://127.0.0.1:8000/audit/proposal \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $BUSINESS_AUDIT_API_KEY" \
+  -d '{
+    "business_name": "Lakeside Family Dental",
+    "website_url": "https://www.lakesidefamilydental-example.com",
+    "industry": "Family Dental Practice",
+    "location": "Austin, Texas",
+    "service_offerings": [
+      {
+        "name": "Conversion Funnel Optimization",
+        "description": "Improve calls-to-action, landing-page flow, and lead capture so more visitors become booked consultations.",
+        "outcomes": ["Increase consultation requests"],
+        "deliverables": ["CTA and messaging recommendations"],
+        "timeline_weeks": 3,
+        "recommended": true
+      }
+    ],
+    "pricing_options": [
+      {
+        "name": "Growth Engagement",
+        "price": 1800,
+        "billing_type": "monthly",
+        "includes": ["Conversion optimization", "Automation setup"],
+        "recommended": true
+      }
+    ]
+  }'
+```
+
 The API returns:
 - generated Markdown report text
 - score snapshot
@@ -207,6 +244,7 @@ The API returns:
 - artifact file references for Markdown, JSON, and PDF outputs
 - a persistent `audit_id` for lookup later
 - a `created_at` timestamp for audit history
+- when you use the integrated proposal endpoints, proposal section data, proposal markdown, and proposal artifact paths
 
 Additional history endpoints:
 - `GET /audits` to list saved audit runs
