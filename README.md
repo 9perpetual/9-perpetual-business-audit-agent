@@ -1,8 +1,35 @@
 # 9 Perpetual Business Audit Agent
 
-A Python-based AI agent that takes a business name, website URL, industry, and location, then generates a structured business audit report in Markdown.
+A Python-based AI agent that takes a business name, website URL, industry, and location, then generates a structured business audit report in Markdown, JSON, and PDF.
 
-This project was built as a beginner-friendly portfolio piece for AI Solutions Engineering / Agentic Engineering. It combines web scraping, prompt engineering, API integration, structured output generation, and practical business analysis into one workflow.
+This project was built as a beginner-friendly portfolio piece for AI Solutions Engineering / Agentic Engineering. It combines web scraping, prompt engineering, API integration, structured output generation, business analysis, artifact delivery, and lightweight API product design into one workflow.
+
+## Portfolio snapshot
+
+This repository demonstrates how to build an end-to-end agent workflow that:
+- collects structured business inputs
+- scrapes and summarizes live website content
+- extracts SEO and UX signals
+- prompts an LLM to produce a useful audit
+- saves client-style artifacts in multiple formats
+- exposes the workflow through CLI, Streamlit, and FastAPI interfaces
+- stores audit history and supports artifact downloads through an API
+
+## Recruiter-friendly highlights
+
+- Multiple interfaces: CLI, Streamlit UI, and FastAPI backend
+- Multi-format outputs: Markdown, JSON, PDF, and proposal artifacts
+- Security-aware scraping: SSRF reduction, redirect checks, and DNS-aware hostname validation
+- Product thinking: saved audit history, download endpoints, API-key protection, and rate limiting
+- Test coverage: unittest suite covering core workflow, API behavior, storage, and PDF/chart helpers
+
+## Fastest demo path
+
+If you want to see the project quickly:
+1. Open `sample_output/lakeside_family_dental_audit.pdf`
+2. Review `sample_output/lakeside_family_dental_audit.json`
+3. Run `streamlit run streamlit_app.py` for the UI demo
+4. Run `uvicorn api:app --reload` and open `/docs` for the API demo
 
 ## What this project does
 
@@ -293,6 +320,13 @@ This refreshes:
 - the sample PDF report
 - the portfolio demo manifest
 
+## Suggested GitHub About section
+
+Use these values in the repo About panel:
+- Description: AI agent that audits small business websites and generates actionable Markdown, JSON, PDF, and proposal reports.
+- Website: leave blank unless you later deploy the Streamlit or FastAPI app
+- Topics: python, ai-agent, openai, fastapi, streamlit, web-scraping, beautifulsoup, seo, automation, portfolio-project
+
 ## Error handling included
 
 The project currently handles:
@@ -361,7 +395,7 @@ This project demonstrates:
 
 Planned or possible upgrades:
 - replace heuristic scoring with model-assisted or rubric-based scoring
-- improve PDF styling with branding, tables, and charts
+- add screenshots or a short demo GIF for the Streamlit and API flows
 - move from one shared API key to per-user auth, stronger secret rotation, and shared/distributed rate limiting
 - add background jobs and persistent storage beyond SQLite to the FastAPI layer
 - build a richer frontend on top of the API
